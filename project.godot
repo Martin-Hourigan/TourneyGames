@@ -6,7 +6,7 @@ config_version=5
 
 config/name="Tourney Games"
 config/description="A betting game about a ridiculous medieval tournament."
-config/version="0.2"
+config/version="0.3"
 run/main_scene="res://scenes/main.tscn"
 config/icon="res://icon.png"
 
@@ -37,4 +37,4 @@ textures/vram_compression/import_etc2_astc=true
 
 [physics]
 
-common/physics_ticks_per_second=120
+common/physics_ticks_per_second=240

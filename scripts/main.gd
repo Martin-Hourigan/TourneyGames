@@ -193,6 +193,8 @@ func tap(p: Vector2) -> void:
 			elif t.testing.has_point(p):
 				test_mode = not test_mode
 				_save_settings()
+			elif t.lab.has_point(p):  # the horses on their own
+				get_tree().change_scene_to_file("res://scenes/horse_lab.tscn")
 			elif t.update.has_point(p):
 				update_tap()
 		"ground":
@@ -326,7 +328,7 @@ func _settle_quietly(i: int) -> void:
 
 const Arena = preload("res://scripts/arena.gd")
 const Art = preload("res://scripts/art.gd")
-const TICKS := 120
+const TICKS := 240
 
 
 func _start_watch() -> void:
@@ -520,7 +522,7 @@ static func money(n: int) -> String:
 # ── Where things are ─────────────────────────────────────────────────────────
 
 func title_buttons() -> Dictionary:
-	return {"play": Rect2(190, 150, 100, 24), "testing": Rect2(170, 182, 140, 18), "update": Rect2(170, 206, 140, 18)}
+	return {"play": Rect2(190, 146, 100, 24), "testing": Rect2(170, 176, 140, 18), "lab": Rect2(170, 198, 140, 18), "update": Rect2(170, 220, 140, 18)}
 
 
 func menu_rect() -> Rect2:
@@ -626,10 +628,11 @@ func _draw_title() -> void:
 	var t := title_buttons()
 	button(t.play, "PLAY", Color(1.0, 0.8, 0.3))
 	button(t.testing, "TESTING MODE: " + ("ON" if test_mode else "OFF"), Color(0.85, 0.6, 0.3) if test_mode else Color(0.75, 0.72, 0.65))
+	button(t.lab, "HORSE LAB", Color(0.75, 0.6, 0.4))
 	button(t.update, update_label(), Color(0.6, 0.7, 0.85))
 	text(Vector2(W - 6 - w("V" + Update.current()), H - 12), "V" + Update.current(), Color(0.85, 0.85, 0.9))
 	if test_mode:
-		mid(240, 230, "A FORTUNE TO BET, EVERY CONTEST OPEN, ITS OWN SAVE", Color(0.95, 0.9, 0.8), 1, true)
+		mid(240, 246, "A FORTUNE TO BET, EVERY CONTEST OPEN, ITS OWN SAVE", Color(0.95, 0.9, 0.8), 1, true)
 
 
 ## The tournament ground from above.

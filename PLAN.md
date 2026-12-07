@@ -109,3 +109,22 @@ Now (MY CALLS on the how; scripts/rig.gd, arena.gd, part.gd, painter.gd):
   - A weaker cushion holds it up partly, so it doesn't collapse.
   - Speed comes from the stride rate (11 + 9 x horse speed; reckless x1.15, cautious x0.88).
 - **The knight:** balance (nervous ones wobble) and aim. Show-offs aim at the helm (more points, harder). Reckless aim wilder (x1.3), cautious steadier (x0.8).
+
+## The HORSE LAB (Martin, 2026-12-08): horses that ACTUALLY walk
+"It looks like these horses are being pulled along still. They need proper physics... gravity. They can fall over. Like QWOP, these horses need to really be able to walk/run/jump... make a standalone to test the horses, then we can add the knights sitting on them after."
+Built (not released; the contests still use the old pulled horses until Martin OKs the lab):
+- scripts/horse.gd: body, head on a neck, tail, 4 legs (thigh 16 + shin 18). No support force, no pulling force: gravity plus muscles only.
+  - A muscle at each hip and knee turns the limb toward an angle AND the parent the other way (equal and opposite). Hooves have grip (friction 1.2).
+  - Gait: each hoof follows a path (along the ground going back for `duty` of the stride, then a lifted arc forward). Inverse kinematics gives the hip and knee angles, and muscles (PD) chase them.
+  - Keeping level: only through the legs on the ground (torque on the body, the reverse on those thighs).
+  - Catching a tip: a swinging hoof lands further out by `catch` x tilt.
+  - Speed comes only from stride, frequency and duty (a 10 px stride at 2 Hz is about 60-70 px/s, matching the maths).
+- Physics at 240 ticks/s (stiff muscles shake at 120). The project is set to 240.
+- scenes/horse_lab.tscn (title: HORSE LAB) has 4 lanes:
+  - STEADY TROTTER (200k muscles, trot): ~55-70 px/s.
+  - WEAK-KNEED (100k): ~20-26 px/s, buckles, kneels, nose-dives.
+  - QUICK STEPPER (3 Hz, 9 px stride): ~40.
+  - BOUNDER (front pair and back pair together, airborne): falls over.
+  - Fallen or stuck: a fresh one.
+- tools/horse_diag.gd: headless tuning. G='{json gait}' T=secs TICKS=n; prints distance, speed, min height, max tilt, fall time.
+- Next (after Martin's look): knights on these horses (feet in the stirrups), replacing rig.gd's horse.
