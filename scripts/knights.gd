@@ -67,7 +67,8 @@ static func make_knight(rng: RandomNumberGenerator) -> Dictionary:
 		"horse": ["8a5a32", "3a2a22", "d8d2c4", "a07040", "5a5a60"][rng.randi() % 5],
 		"temper": tempers[rng.randi() % tempers.size()],
 		"skill": {"joust": rng.randf_range(0.3, 0.9), "ring": rng.randf_range(0.3, 0.9), "quintain": rng.randf_range(0.3, 0.9)},
-		"speed": rng.randf_range(0.35, 0.9),  # the horse
+		"speed": rng.randf_range(0.35, 0.9),  # the horse: how fast it goes...
+		"balance": rng.randf_range(0.35, 0.95),  # ...and how well it stays upright
 		"strength": rng.randf_range(0.35, 0.9),
 		"nerve": rng.randf_range(0.3, 0.9),
 		"mood": 0.0,

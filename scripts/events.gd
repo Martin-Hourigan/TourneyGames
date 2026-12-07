@@ -6,8 +6,9 @@ extends RefCounted
 ## THE JOUST: two ride at each other down the tilt, three passes. A miss, a
 ## glance (nothing), a broken lance (1), a blow to the helm (2); a hard
 ## enough blow and the other's UNHORSED - that's the joust. Level after
-## three: more passes. Mishaps: a horse refuses, someone falls off on their
-## own, a lance hits the barrier.
+## three: more passes. Mishaps: someone falls off on their own, a lance hits
+## the barrier. (This is the quick version, for contests nobody watches; the
+## watched ones are played out with the puppets - arena.gd.)
 ## RUNNING AT THE RING: each rides at a ring hanging from a post, to spear it
 ## on the lance tip - three rounds, the ring smaller each time (1, 2, 3
 ## points). Clip it and it swings; miss it altogether.
@@ -60,11 +61,6 @@ static func joust(ks: Array, rng: RandomNumberGenerator) -> Dictionary:
 				winner = 1 - s
 				run.line = _pick(rng, ["%s FALLS OFF ALL BY THEMSELVES!", "%s SLIDES GENTLY OFF THE HORSE. OH DEAR.", "NOBODY TOUCHED %s! OFF THEY COME!"]) % k.name
 				break
-			if rng.randf() < 0.04:
-				run.mishap = "refuse"
-				run.who = s
-				run.line = _pick(rng, ["%s'S HORSE REFUSES TO GO!", "%s'S HORSE HAS STOPPED FOR A SNACK.", "THE HORSE SAYS NO, %s."]) % k.name
-				break
 		if run.mishap == "":
 			for s in 2:
 				run.hits[s] = _strike(ks[s], ks[1 - s], rng)
@@ -97,11 +93,9 @@ static func joust(ks: Array, rng: RandomNumberGenerator) -> Dictionary:
 static func _strike(x: Dictionary, y: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var spd := _speed(x)
 	var aim: float = x.skill.joust * 0.65 + x.nerve * 0.25 + x.mood - maxf(0.0, spd - 0.8) * 0.3 + rng.randfn(0.0, 0.17)
-	var waved := false
-	if x.temper == "showoff" and rng.randf() < 0.15:
-		aim -= 0.3
-		waved = true
-	var out := {"result": "miss", "pts": 0, "unhorse": false, "waved": waved}
+	if x.temper == "showoff":  # (going for the helm: more often missed, more often the helm)
+		aim += rng.randfn(0.0, 0.12)
+	var out := {"result": "miss", "pts": 0, "unhorse": false}
 	if aim >= 0.85:
 		out.result = "helm"
 		out.pts = 2
@@ -125,9 +119,6 @@ static func _pass_line(ks: Array, hits: Array, rng: RandomNumberGenerator) -> St
 	var who: String = ks[best].name
 	if hits[0].result == "miss" and hits[1].result == "miss":
 		return _pick(rng, ["TWO MISSES! THE CROWD BOOS.", "THEY BOTH MISS. SOMEONE THROWS A CABBAGE.", "WHOOSH. NOTHING."])
-	if hits[0].get("waved", false) or hits[1].get("waved", false):
-		var s := 0 if hits[0].get("waved", false) else 1
-		return "%s WAS WAVING TO THE CROWD!" % ks[s].name
 	match h.result:
 		"helm":
 			return _pick(rng, ["%s RINGS THE HELM LIKE A BELL! 2 POINTS!", "A BLOW TO THE HEAD FROM %s! 2 POINTS!"]) % who
@@ -160,9 +151,7 @@ static func _ring_run(ks: Array, i: int, size_i: int, rd: int, pts: Array, rng: 
 	if k.temper == "reckless":
 		hit -= 0.06
 	var run := {"rider": i, "round": rd, "size": size_i, "result": "miss", "pts": 0, "line": ""}
-	if k.temper == "showoff" and rng.randf() < 0.12:
-		run.line = "%s WAVES TO THE CROWD... AND MISSES." % k.name
-	elif k.temper == "nervous" and rng.randf() < 0.05:
+	if k.temper == "nervous" and rng.randf() < 0.05:
 		run.result = "drop"
 		run.line = "%s DROPS THE LANCE!" % k.name
 	elif hit > 0.62:

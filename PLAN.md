@@ -82,3 +82,30 @@ Funny, like SPIN CITY: daft names, a commentator, mishaps.
   - RUNNING AT THE RING ("attempting to get it in the ring").
   - The QUINTAIN ("hit the thing and not hit it too hard so they don't get whacked in the back of the head").
   - Archery and fencing: after that, built on the joust's model.
+
+## v0.2 (built, not yet released): the contests are PUPPETS (Martin, 2026-12-08)
+Martin on v0.1: "you do not understand the key part of what makes Horsey Game fun and funny. It is not a simulation of actual horse racing... They're really these funny, bouncy, physical objects that most of the time are not going very fast at all. They're pretty useless horses. We want a similar level of dodgy, puppet-like creations... We need to actually have them interact with each other."
+
+Now (MY CALLS on the how; scripts/rig.gd, arena.gd, part.gd, painter.gd):
+- **Horse:** a physics torso on a springy cushion. It hops forward, wobbles (worse balance, more wobble) and can fall over and get back up. Head and tail are floppy, the legs dangle and flail. It stops to look at butterflies and grass (slower horses more often). Speeds 40-110 px/s.
+- **Knight:** a body on the saddle (a pin), kept upright by a push (nervous ones jitter), with a floppy helm and a dangling leg.
+  - The lance is a real pole pinned at the hand, steered (badly) at the target.
+  - A lance hit shoves the knight (harder from stronger knights; the helm harder still). Jolted more than their seat holds: UNHORSED.
+- **Joust:** the horses pass through each other (either side of the tilt). Lances hit only the other knight (not horses, not lances).
+  - Shield 1 point, helm 2. A lance shatters into pieces when it hits hard.
+  - Unhorsed loses. 3 passes, then points; level means more passes, up to 5, then the herald's coin.
+- **Ring:** a ring on a 3-link string. The tip must pass through it, and then it rides off on the lance. Clipped, it swings. 3 rounds, worth 1, 2, 3.
+- **Quintain:** an arm spinning about the post top, shield below, sandbag up behind.
+  - A hit is 1. A spin over 4 rad/s is a mighty blow, +1.
+  - If the sandbag comes round into the knight: WHACK, nothing for that run, and maybe off they come.
+- Contests nobody watches still use the quick rules in events.gd.
+- Tuning script: tools/diag.gd. Tests: the `arena` section plays each contest with the puppets.
+- Hard joint limits fought the balancing, so soft springs are used instead. The lance's centre of mass is at the grip.
+
+### v0.2 revised (Martin, 2026-12-08): no distractible horses
+"I don't want the horses to be distractible... all of their actions should be attempting to get them to go across the field. And then all the knight needs to do is balance on the horse and try and knock off the other guy or get the tip of the lance into the ring."
+- Removed: dawdling (butterflies, grass, thinking), the show-off's wave. The quick rules lose refusing horses and waving too.
+- **The horse's legs now do the going:** a gallop cycle (each leg swings back along the ground, then lifts and swings forward). Hooves touch the ground with grip, and the hooves that are down shove it along (1000 per hoof).
+  - A weaker cushion holds it up partly, so it doesn't collapse.
+  - Speed comes from the stride rate (11 + 9 x horse speed; reckless x1.15, cautious x0.88).
+- **The knight:** balance (nervous ones wobble) and aim. Show-offs aim at the helm (more points, harder). Reckless aim wilder (x1.3), cautious steadier (x0.8).

@@ -10,7 +10,7 @@ var only: Array = []  # the sections asked for (none: all)
 
 
 func start(limit: float) -> void:
-	create_timer(limit).timeout.connect(func():
+	create_timer(limit, true, false, true).timeout.connect(func():  # (real seconds, however fast the game runs)
 		print("TIMED OUT")
 		quit(1))
 	for a in OS.get_cmdline_user_args():

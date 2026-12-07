@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GODOT = os.environ.get("GODOT", r"C:\Users\Martin\Programming\Projects\Games\Godot\Godot_v4.5.1-stable_mono_win64"
     r"\Godot_v4.5.1-stable_mono_win64\Godot_v4.5.1-stable_mono_win64_console.exe")
 SUITES = ["tourney"]
-LIMIT = {"tourney": 90}  # seconds, then it's killed
+LIMIT = {"tourney": 240}  # seconds, then it's killed
 # (file pattern, what it touches: "suite" = all of it, "suite:a,b" = those sections)
 RULES = [
     ("scripts/events.gd", ["tourney:joust,ring,quintain,bets"]),

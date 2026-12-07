@@ -55,19 +55,12 @@ var bet := {}  # {slot, stake, odds}
 var odds: Array = []
 var payout := 0
 # watching
-var res := {}
-var ri := 0  # the run
-var rt := 0.0  # time into it
-var hit_done := false
+var arena  # the contest being watched (its puppets, under the screen's own drawing)
+var layer: CanvasLayer
+var win := -1  # who won it (a place among its knights)
 var fast := false
 var lines: Array = []
-var parts: Array = []  # [p, v, life, colour, size]
-var bodies: Array = []  # knights off their horses: {p, v, a, av, k, s, ground, rest}
-var ring_state := {}  # the ring: {mode (hang, speared, swing), swing, sv, p}
-var arm := {}  # the quintain's arm: {phi, w}
-var cheer := 0.0
 var end_wait := 0.0
-var pops: Array = []  # [text, p, life]
 # updates (phones)
 var http: HTTPRequest
 var download: HTTPRequest
@@ -150,16 +143,12 @@ func ks_of(i: int) -> Array:
 
 func _process(dt: float) -> void:
 	update_note -= dt
-	cheer = maxf(0.0, cheer - dt)
 	end_wait = maxf(0.0, end_wait - dt)
 	if mode == "ground":
 		_walk(dt)
 		_folk(dt)
 	if mode == "watch":
-		for k in (3 if fast else 1):
-			step_watch(dt)
-	elif mode == "result":
-		_fx(dt)
+		step_watch()
 	queue_redraw()
 
 
@@ -239,8 +228,10 @@ func tap(p: Vector2) -> void:
 		"watch":
 			if fast_rect().grow(4).has_point(p):
 				fast = not fast
+				_set_speed()
 		"result":
 			if end_wait <= 0.0:
+				_end_arena()
 				mode = "ground"
 		"morning":
 			mode = "ground"
@@ -331,499 +322,72 @@ func _settle_quietly(i: int) -> void:
 	card[i].winner = card[i].knights[r.winner]
 
 
-# ── Watching a contest ───────────────────────────────────────────────────────
+# ── Watching a contest (the puppets in the arena) ───────────────────────────
+
+const Arena = preload("res://scripts/arena.gd")
+const Art = preload("res://scripts/art.gd")
+const TICKS := 120
+
 
 func _start_watch() -> void:
-	res = Events.play(card[cur].event, ks_of(cur), rng)
-	ri = 0
-	rt = 0.0
-	hit_done = false
+	_end_arena()
+	layer = CanvasLayer.new()
+	layer.layer = -1  # (under the scores and the commentator)
+	add_child(layer)
+	arena = Arena.new()
+	layer.add_child(arena)
+	arena.setup(card[cur].event, ks_of(cur), rng.randi())
 	fast = false
-	lines = [["%s!" % Knights.EVENT_NAMES[card[cur].event], 0.0]]
-	parts.clear()
-	bodies.clear()
-	pops.clear()
-	_reset_props()
+	win = -1
+	lines = [[Knights.EVENT_NAMES[card[cur].event] + "!", 0.0]]
 	mode = "watch"
+	_set_speed()
 
 
-func _reset_props() -> void:
-	ring_state = {"mode": "hang", "swing": 0.0, "sv": 0.0, "p": Vector2.ZERO}
-	arm = {"phi": 0.0, "w": 0.0}
+## x3: time runs three times as fast (the physics steps kept as fine).
+func _set_speed() -> void:
+	var k := 3 if fast and mode == "watch" else 1
+	Engine.time_scale = k
+	Engine.physics_ticks_per_second = TICKS * k
 
 
-func run_now() -> Dictionary:
-	return res.runs[ri] if ri < res.runs.size() else {}
+func _end_arena() -> void:
+	if layer != null:
+		layer.queue_free()
+	layer = null
+	arena = null
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = TICKS
 
 
-## How long a run takes, and when the moment comes (the lances meet, the
-## lance reaches the ring / the shield).
-func run_len(r: Dictionary) -> float:
-	if r.get("mishap", "") == "coin" or r.get("result", "") == "coin":
-		return 2.2
-	match res.event:
-		"joust":
-			return 3.4
-		"ring":
-			return 2.4
-	return 3.0
-
-
-func hit_time(r: Dictionary) -> float:
-	if r.get("mishap", "") == "coin" or r.get("result", "") == "coin":
-		return 1.0
-	match res.event:
-		"joust":
-			if r.mishap == "fall":
-				return 0.85
-			if r.mishap == "refuse":
-				return 1.0
-			return (620.0 - 70.0) / 420.0
-		"ring":
-			return (RING_X - LANCE + 80.0) / RING_V
-	return (POST_X - LANCE + 80.0) / quintain_v(r)
-
-
-func step_watch(dt: float) -> void:
-	var r := run_now()
-	if r.is_empty():
+func step_watch() -> void:
+	if arena == null:
 		return
-	rt += dt
-	if not hit_done and rt >= hit_time(r):
-		hit_done = true
-		_moment(r)
-	_props(dt, r)
-	_fx(dt)
-	if rt >= run_len(r):
-		ri += 1
-		rt = 0.0
-		hit_done = false
-		bodies.clear()
-		_reset_props()
-		if ri >= res.runs.size():
-			_finish()
-
-
-## The moment of each run: the commentator, and what it looks like.
-func _moment(r: Dictionary) -> void:
-	lines.append([r.line, 0.0])
+	for s in arena.said:
+		lines.append([s, 0.0])
+	arena.said.clear()
 	while lines.size() > 3:
 		lines.pop_front()
-	match res.event:
-		"joust":
-			_joust_moment(r)
-		"ring":
-			_ring_moment(r)
-		"quintain":
-			_quintain_moment(r)
+	if arena.finished and mode == "watch":
+		_finish()
 
 
 func _finish() -> void:
 	var c: Dictionary = card[cur]
-	var w_id: int = c.knights[res.winner]
+	win = arena.winner
+	var w_id: int = c.knights[win]
 	Knights.record(roster, c.knights, c.event, w_id)
 	c.done = true
 	c.winner = w_id
 	payout = 0
-	if not bet.is_empty() and bet.slot == res.winner:
+	if not bet.is_empty() and bet.slot == win:
 		payout = roundi(bet.stake * bet.odds)
 		coins += payout
 	mode = "result"
 	end_wait = 1.0
-	cheer = 1.5
+	fast = false
+	_set_speed()
 	_save()
-
-
-func _fx(dt: float) -> void:
-	for p in parts:
-		p[0] += p[1] * dt
-		p[1].y += 260.0 * dt
-		p[2] -= dt
-	parts = parts.filter(func(p): return p[2] > 0.0)
-	for b in bodies:
-		if b.rest:
-			continue
-		b.p += b.v * dt
-		b.v.y += 420.0 * dt
-		b.a += b.av * dt
-		if b.p.y >= b.ground:
-			b.p.y = b.ground
-			if absf(b.v.y) > 80.0:
-				b.v = Vector2(b.v.x * 0.5, -b.v.y * 0.3)
-				b.av *= 0.5
-				_burst(b.p, Color(0.75, 0.65, 0.45), 6, 60.0)
-			else:
-				b.rest = true
-				b.a = PI * 0.5 * signf(b.av if b.av != 0.0 else 1.0)
-	for l in lines:
-		l[1] += dt
-	for p in pops:
-		p[2] -= dt
-		p[1].y -= 14.0 * dt
-	pops = pops.filter(func(p): return p[2] > 0.0)
-
-
-func _burst(at: Vector2, col: Color, n: int, spd: float) -> void:
-	for k in n:
-		parts.append([at, Vector2(rng.randf_range(-1, 1), rng.randf_range(-1.2, -0.2)) * rng.randf_range(spd * 0.4, spd), rng.randf_range(0.4, 0.9), col, rng.randf_range(1.0, 2.2)])
-
-
-func _splinters(at: Vector2, k: Dictionary) -> void:
-	for n in 14:
-		var col := Color(k.arms.field) if n % 2 == 0 else Color(0.85, 0.75, 0.55)
-		parts.append([at, Vector2(rng.randf_range(-1, 1), rng.randf_range(-1.3, 0.2)) * rng.randf_range(40, 150), rng.randf_range(0.5, 1.1), col, rng.randf_range(1.0, 2.5)])
-
-
-func _pop(text_s: String, at: Vector2) -> void:
-	pops.append([text_s, at, 1.0])
-
-
-# ── The joust, side-on ───────────────────────────────────────────────────────
-
-const NEAR_Y := 210.0  # the near rider's hooves
-const FAR_Y := 182.0
-const FAR_S := 0.82
-const LANCE := 74.0
-
-
-func joust_x(s: int, r: Dictionary, t: float) -> float:
-	var x := -70.0 + 210.0 * t if s == 0 else 550.0 - 210.0 * t
-	if r.get("mishap", "") == "refuse" and r.who == s:  # pulls up and won't go on
-		var stop := 0.9
-		var tt := minf(t, stop) + maxf(0.0, t - stop) * 0.0
-		x = -70.0 + 210.0 * tt if s == 0 else 550.0 - 210.0 * tt
-	return x
-
-
-func _joust_moment(r: Dictionary) -> void:
-	var ks := ks_of(cur)
-	if r.mishap == "coin":
-		cheer = 1.0
-		return
-	if r.mishap == "fall":
-		var s: int = r.who
-		_unhorse(s, ks[s], Vector2(110.0 * (1 if s == 0 else -1), -40.0))
-		return
-	if r.mishap == "refuse":
-		_pop("NOPE", Vector2(joust_x(r.who, r, rt), (NEAR_Y if r.who == 0 else FAR_Y) - 60))
-		return
-	for s in 2:
-		var h: Dictionary = r.hits[s]
-		var d := 1 - s  # who's hit
-		var dy := (NEAR_Y if d == 0 else FAR_Y) - 40.0 * (1.0 if d == 0 else FAR_S)
-		var at := Vector2(joust_x(d, r, rt), dy)
-		match h.get("result", "miss"):
-			"break":
-				_splinters(at, ks[s])
-				cheer = 1.0
-			"helm":
-				_splinters(at + Vector2(0, -12), ks[s])
-				_pop("CLANG!", at + Vector2(0, -22))
-				cheer = 1.2
-			"glance":
-				_burst(at, Color(1, 0.95, 0.7), 6, 80.0)
-			"tilt":
-				_splinters(Vector2(at.x, 186), ks[s])
-	for s in 2:
-		if r.off[s]:
-			_unhorse(s, ks[s], Vector2(-150.0 * (1 if s == 0 else -1), -150.0))
-			cheer = 1.5
-
-
-func _unhorse(s: int, k: Dictionary, v: Vector2) -> void:
-	var sc := 1.0 if s == 0 else FAR_S
-	var ground := NEAR_Y if s == 0 else FAR_Y
-	var r := run_now()
-	var x := joust_x(s, r, rt) if res.event == "joust" else rider_x(r, rt)
-	bodies.append({"p": Vector2(x, ground - 40.0 * sc), "v": v, "a": 0.0, "av": rng.randf_range(6.0, 10.0) * (1 if v.x > 0 else -1),
-		"k": k, "s": sc, "ground": ground - 6.0 * sc, "rest": false, "who": s})
-
-
-func rider_off(s: int) -> bool:
-	for b in bodies:
-		if b.get("who", -1) == s:
-			return true
-	return false
-
-
-func _draw_joust() -> void:
-	var r := run_now()
-	if r.is_empty():
-		r = res.runs[-1]
-	var ks := ks_of(cur)
-	var t := rt if mode == "watch" else run_len(r)
-	var lance_state := ["whole", "whole"]
-	for s in 2:
-		if hit_done and r.get("hits", [{}, {}])[s].get("result", "") in ["break", "helm", "tilt"]:
-			lance_state[s] = "broken"
-	var rear := 0.0
-	# the far rider, the barrier, the near rider
-	var bx := joust_x(1, r, t)
-	if r.get("mishap", "") == "refuse" and r.who == 1:
-		rear = clampf((t - 0.9) * 2.0, 0.0, 0.5)
-	draw_horse(Vector2(bx, FAR_Y), -1, ks[1], t * 14.0, FAR_S, not rider_off(1), lance_state[1], 0.0, _waving(r, 1), rear)
-	for x in range(0, 481, 6):
-		draw_rect(Rect2(x, 174, 3, 18), Color(0.55, 0.38, 0.22))
-	draw_rect(Rect2(0, 176, W, 4), Color(0.85, 0.82, 0.7))
-	draw_rect(Rect2(0, 184, W, 4), Color(0.75, 0.25, 0.22))
-	rear = 0.0
-	if r.get("mishap", "") == "refuse" and r.who == 0:
-		rear = clampf((t - 0.9) * 2.0, 0.0, 0.5)
-	draw_horse(Vector2(joust_x(0, r, t), NEAR_Y), 1, ks[0], t * 14.0 + 1.0, 1.0, not rider_off(0), lance_state[0], 0.0, _waving(r, 0), rear)
-
-
-func _waving(r: Dictionary, s: int) -> bool:
-	var h: Dictionary = r.get("hits", [{}, {}])[s]
-	return h.get("waved", false) and rt > 0.6 and rt < 1.6
-
-
-# ── Running at the ring, side-on ─────────────────────────────────────────────
-
-const RING_X := 300.0
-const RING_Y := 168.0
-const RING_V := 230.0
-
-
-func rider_x(r: Dictionary, t: float) -> float:
-	var v := RING_V if res.event == "ring" else quintain_v(r)
-	return -80.0 + v * t
-
-
-func _ring_moment(r: Dictionary) -> void:
-	if r.result == "coin":
-		return
-	match r.result:
-		"speared":
-			ring_state.mode = "speared"
-			_burst(Vector2(RING_X, RING_Y), Color(1, 0.95, 0.5), 10, 70.0)
-			_pop("PING!", Vector2(RING_X, RING_Y - 26))
-			cheer = 1.2
-		"clipped":
-			ring_state.mode = "swing"
-			ring_state.sv = 9.0
-			_burst(Vector2(RING_X, RING_Y), Color(1, 0.95, 0.7), 5, 50.0)
-
-
-func _props(dt: float, r: Dictionary) -> void:
-	if res.event == "ring" and ring_state.mode == "swing":
-		ring_state.sv -= ring_state.swing * 40.0 * dt
-		ring_state.sv *= exp(-1.2 * dt)
-		ring_state.swing += ring_state.sv * dt
-	if res.event == "quintain" and arm.w != 0.0:
-		arm.phi += arm.w * dt
-		arm.w *= exp(-0.35 * dt)
-		var k: Dictionary = ks_of(cur)[r.rider] if r.has("rider") else {}
-		if r.get("whacked", false) and not r.get("thumped", false) and sandbag_pos().distance_to(rider_head(r)) < 12.0:
-			r.thumped = true
-			_pop("WHACK!", rider_head(r) + Vector2(0, -14))
-			_burst(rider_head(r), Color(1, 1, 0.6), 10, 90.0)
-			cheer = 1.5
-			if r.falls:
-				_unhorse(0, k, Vector2(160.0, -120.0))
-
-
-func lance_tilt(r: Dictionary) -> float:
-	if res.event == "ring" and r.get("result", "") == "miss":
-		return -0.12 if r.round % 2 == 0 else 0.1
-	return -0.02
-
-
-func _draw_ring() -> void:
-	var r := run_now()
-	if r.is_empty():
-		r = res.runs[-1]
-	var ks := ks_of(cur)
-	var t := rt if mode == "watch" else run_len(r)
-	# the post: an upright, an arm out over the track, the ring on a string
-	draw_rect(Rect2(RING_X + 26, 96, 5, NEAR_Y - 96 - 12), Color(0.5, 0.34, 0.2))
-	draw_rect(Rect2(RING_X - 4, 96, 36, 4), Color(0.5, 0.34, 0.2))
-	var size_r: float = Events.RING_SIZE[clampi(r.get("size", 0), 0, 2)]
-	var hang := Vector2(RING_X, 100)
-	var ring_at := Vector2(RING_X, RING_Y)
-	if ring_state.mode == "swing":
-		ring_at = hang + Vector2(sin(ring_state.swing), cos(ring_state.swing)) * (RING_Y - 100)
-	var rider_on := not rider_off(0)
-	var x := rider_x(r, t)
-	var tip := Vector2(x, NEAR_Y) + Vector2(6 + LANCE * cos(lance_tilt(r)), -36 + LANCE * sin(lance_tilt(r)))
-	if ring_state.mode != "speared":
-		draw_line(hang, ring_at, Color(0.3, 0.25, 0.2), 1.0)
-		draw_arc(ring_at, size_r, 0.0, TAU, 16, Color(0.95, 0.8, 0.3), 1.6)
-	var k: Dictionary = ks[r.rider] if r.get("result", "") != "coin" else ks[r.rider]
-	var lance := "dropped" if r.get("result", "") == "drop" and t > 0.7 else "whole"
-	draw_horse(Vector2(x, NEAR_Y), 1, k, t * 14.0, 1.0, rider_on, lance, lance_tilt(r), r.get("line", "").contains("WAVES") and t > 0.6 and t < 1.6)
-	if ring_state.mode == "speared":  # on the lance tip, riding off with it
-		draw_arc(tip, size_r, 0.0, TAU, 16, Color(0.95, 0.8, 0.3), 1.6)
-		draw_line(hang, hang + Vector2(0, 10), Color(0.3, 0.25, 0.2), 1.0)
-	if lance == "dropped":
-		var fall_t := t - 0.7
-		var lp := Vector2(x - 60 * fall_t, NEAR_Y - 30 + minf(24.0, 120.0 * fall_t * fall_t))
-		draw_line(lp, lp + Vector2(70, 6), Color(k.arms.field), 2.0)
-
-
-# ── The quintain, side-on ────────────────────────────────────────────────────
-
-const POST_X := 300.0
-const ARM_Y := 142.0
-const ARM_L := 36.0
-
-
-func quintain_v(r: Dictionary) -> float:
-	if not r.has("rider"):
-		return 220.0
-	var k: Dictionary = ks_of(cur)[r.rider]
-	var v: float = 150.0 + 120.0 * k.speed
-	if r.get("whacked", false):  # (too slow away: the sandbag catches them)
-		v = minf(v, 175.0)
-	return v
-
-
-func _quintain_moment(r: Dictionary) -> void:
-	if r.result == "coin" or r.result == "miss":
-		return
-	_burst(Vector2(POST_X, ARM_Y + 18), Color(1, 0.95, 0.7), 8, 80.0)
-	if r.pts >= 3:
-		_pop("THWACK!", Vector2(POST_X, ARM_Y - 10))
-	cheer = 0.8
-	if r.whacked:  # spun just fast enough to catch them in the back of the head
-		var head_t := LANCE / quintain_v(r) + 0.06
-		arm.w = (PI + asin(clampf((quintain_v(r) * 0.06) / ARM_L, 0.0, 1.0))) / maxf(0.2, head_t)
-	else:
-		arm.w = 3.0 + r.power * 7.0
-
-
-## Where the arm's ends are (side-on: it turns about the post).
-func shield_pos() -> Vector2:
-	return Vector2(POST_X + sin(arm.phi) * ARM_L, ARM_Y + 18)
-
-
-func sandbag_pos() -> Vector2:
-	return Vector2(POST_X - sin(arm.phi) * ARM_L, ARM_Y + 14)
-
-
-func rider_head(r: Dictionary) -> Vector2:
-	return Vector2(rider_x(r, rt) - 1, NEAR_Y - 50)
-
-
-func _draw_quintain() -> void:
-	var r := run_now()
-	if r.is_empty():
-		r = res.runs[-1]
-	var ks := ks_of(cur)
-	var t := rt if mode == "watch" else run_len(r)
-	var shield_front := cos(arm.phi) > 0.0  # (the shield's this side of the post)
-	var sb := sandbag_pos()
-	var sh := shield_pos()
-	var draw_bag := func():
-		draw_line(Vector2(sb.x, ARM_Y), sb + Vector2(0, -6), Color(0.3, 0.25, 0.2), 1.0)
-		draw_circle(sb, 7.0 * (1.0 if not shield_front else 0.85), Color(0.72, 0.62, 0.42) if not shield_front else Color(0.6, 0.52, 0.36))
-		draw_arc(sb, 7.0, 0.0, TAU, 12, Color(0.4, 0.32, 0.2), 1.0)
-	var draw_shield := func():
-		var shc := Color(0.75, 0.2, 0.2) if shield_front else Color(0.5, 0.15, 0.15)
-		var pts := PackedVector2Array([sh + Vector2(-8, -9), sh + Vector2(8, -9), sh + Vector2(8, 2), sh + Vector2(0, 10), sh + Vector2(-8, 2)])
-		draw_colored_polygon(pts, shc)
-		draw_circle(sh, 3.0, Color(0.95, 0.85, 0.4))
-	# what's behind the post first
-	if shield_front:
-		draw_bag.call()
-	else:
-		draw_shield.call()
-	draw_rect(Rect2(POST_X - 3, ARM_Y - 4, 6, NEAR_Y - ARM_Y - 8), Color(0.5, 0.34, 0.2))
-	draw_line(Vector2(POST_X + sin(arm.phi) * ARM_L, ARM_Y), Vector2(POST_X - sin(arm.phi) * ARM_L, ARM_Y), Color(0.45, 0.3, 0.18), 3.0)
-	if not r.has("rider"):
-		return
-	var x := rider_x(r, t)
-	var k: Dictionary = ks[r.rider]
-	var slumped: bool = r.get("thumped", false) and not r.falls
-	draw_horse(Vector2(x, NEAR_Y), 1, k, t * 14.0, 1.0, not rider_off(0), "whole", -0.02, false, 0.0, 0.5 if slumped else 0.0)
-	if shield_front:
-		draw_shield.call()
-	else:
-		draw_bag.call()
-	if slumped:  # stars round the head
-		for n in 4:
-			var a := Time.get_ticks_msec() / 200.0 + n * TAU / 4.0
-			draw_circle(rider_head(r) + Vector2(cos(a) * 9, sin(a) * 3 - 8), 1.5, Color(1, 0.95, 0.4))
-
-
-# ── Drawing: knights, horses, shields, faces ─────────────────────────────────
-
-## A horse and (maybe) its rider, side-on, facing dir (1 right, -1 left),
-## galloping (phase); the lance couched (whole, broken, dropped).
-func draw_horse(base: Vector2, dir: int, k: Dictionary, phase: float, s: float, rider: bool, lance: String, tilt: float,
-		wave := false, rear := 0.0, slump := 0.0) -> void:
-	var hc := Color(k.horse)
-	var field := Color(k.arms.field)
-	var second := Color(k.arms.second)
-	draw_set_transform(base, -rear * dir, Vector2(dir * s, s))
-	draw_circle(Vector2(0, 0), 2.0, Color(0, 0, 0, 0))
-	draw_set_transform(base, -rear * dir, Vector2(dir * s, s))
-	# shadow
-	draw_colored_polygon(_ellipse(Vector2(0, 0), 20, 3), Color(0, 0, 0, 0.25))
-	# legs (far pair darker), galloping
-	for n in 4:
-		var hip := Vector2([-11, -7, 8, 12][n], -16)
-		var swing := sin(phase + [0.0, 2.2, 1.0, 3.2][n]) * 0.55 * (0.0 if rear > 0.2 and n < 2 else 1.0)
-		var knee := hip + Vector2(sin(swing), cos(swing)) * 8.0
-		var hoof := knee + Vector2(sin(swing * 1.6 - 0.3), cos(swing * 1.6 - 0.3)) * 8.0
-		var lc := hc.darkened(0.35 if n % 2 == 0 else 0.1)
-		draw_line(hip, knee, lc, 3.0)
-		draw_line(knee, hoof, lc, 2.4)
-		draw_rect(Rect2(hoof - Vector2(1.5, 1), Vector2(3, 2)), Color(0.15, 0.12, 0.1))
-	# tail, body, neck, head
-	var tail_w := sin(phase * 0.5) * 3.0
-	draw_line(Vector2(-15, -24), Vector2(-21, -14 + tail_w), hc.darkened(0.4), 3.0)
-	draw_colored_polygon(_ellipse(Vector2(0, -22), 16, 7.5), hc)
-	draw_colored_polygon(PackedVector2Array([Vector2(9, -27), Vector2(16, -38), Vector2(21, -37), Vector2(15, -21)]), hc)
-	draw_colored_polygon(PackedVector2Array([Vector2(16, -39), Vector2(27, -34), Vector2(26, -30), Vector2(15, -33)]), hc)
-	draw_circle(Vector2(20, -36), 0.9, Color(0.05, 0.05, 0.05))
-	draw_line(Vector2(15, -39), Vector2(17, -43), hc.darkened(0.2), 1.5)  # an ear
-	# the caparison: cloth in their colours, hanging nearly to the knees
-	var cap := PackedVector2Array([Vector2(-17, -27), Vector2(13, -27), Vector2(16, -21), Vector2(14, -11), Vector2(-16, -11), Vector2(-18, -20)])
-	draw_colored_polygon(cap, field)
-	draw_line(Vector2(-16, -12), Vector2(14, -12), second, 2.0)
-	draw_line(Vector2(-2, -26), Vector2(-2, -12), second, 1.5)
-	if rider:
-		var lean := slump * 6.0
-		# leg, body (a surcoat in their colours over mail), helm with a plume
-		draw_line(Vector2(0, -28), Vector2(3, -17), Color(0.55, 0.57, 0.6), 3.0)
-		draw_colored_polygon(PackedVector2Array([Vector2(-4, -29), Vector2(4, -29), Vector2(4 + lean, -44), Vector2(-4 + lean, -44)]), field)
-		draw_line(Vector2(-4 + lean, -37), Vector2(4 + lean, -37), second, 1.5)
-		var helm := Vector2(-3.5 + lean * 1.2, -53)
-		draw_rect(Rect2(helm, Vector2(7, 9)), Color(0.72, 0.74, 0.78))
-		draw_rect(Rect2(helm + Vector2(3, 3), Vector2(4, 1)), Color(0.1, 0.1, 0.12))  # the eye slit
-		draw_colored_polygon(PackedVector2Array([helm + Vector2(1, 0), helm + Vector2(-6, -5), helm + Vector2(-9, 1), helm + Vector2(3, 0.5)]), second)
-		# shield on the arm
-		draw_arms(Vector2(-1 + lean, -38), 7.0, 9.0, k.arms)
-		# the lance, couched (or the arm up, waving)
-		var hand := Vector2(5 + lean, -36)
-		if wave:
-			draw_line(hand, hand + Vector2(2, -12), Color(0.55, 0.57, 0.6), 2.0)
-			draw_line(hand, hand + Vector2(30, -50), Color(0.85, 0.75, 0.55), 2.0)
-		elif lance != "dropped" and lance != "none":
-			var length := LANCE if lance == "whole" else 22.0
-			var dirv := Vector2(cos(tilt), sin(tilt))
-			for n in int(length / 6.0):  # striped in their colours
-				var a := hand + dirv * n * 6.0
-				draw_line(a, a + dirv * 6.0, field if n % 2 == 0 else second, 2.2)
-			draw_circle(hand + dirv * 4.0, 3.0, Color(0.72, 0.74, 0.78))  # the vamplate
-			if lance == "broken":
-				draw_line(hand + dirv * length, hand + dirv * length + Vector2(3, -2), Color(0.85, 0.75, 0.55), 1.5)
-				draw_line(hand + dirv * length, hand + dirv * length + Vector2(3, 2), Color(0.85, 0.75, 0.55), 1.5)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-
-## A knight off their horse, tumbling (or flat on their back).
-func draw_body(b: Dictionary) -> void:
-	var k: Dictionary = b.k
-	var field := Color(k.arms.field)
-	draw_set_transform(b.p, b.a, Vector2(b.s, b.s))
-	draw_line(Vector2(-2, 6), Vector2(-3, 16), Color(0.55, 0.57, 0.6), 3.0)
-	draw_line(Vector2(2, 6), Vector2(4, 16), Color(0.55, 0.57, 0.6), 3.0)
-	draw_rect(Rect2(-4, -8, 8, 15), field)
-	draw_rect(Rect2(-3.5, -17, 7, 9), Color(0.72, 0.74, 0.78))
-	draw_colored_polygon(PackedVector2Array([Vector2(-2, -17), Vector2(-8, -21), Vector2(-10, -16), Vector2(3, -16.5)]), Color(k.arms.second))
-	draw_line(Vector2(4, -4), Vector2(10, 2 + sin(Time.get_ticks_msec() / 90.0) * 3.0 * (1.0 if b.rest else 0.0)), Color(0.55, 0.57, 0.6), 2.0)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 static func _ellipse(c: Vector2, rx: float, ry: float, n := 16) -> PackedVector2Array:
@@ -836,57 +400,9 @@ static func _ellipse(c: Vector2, rx: float, ry: float, n := 16) -> PackedVector2
 
 ## A coat of arms on a heater shield (centre c, half-width w, height h).
 func draw_arms(c: Vector2, w: float, h: float, arms: Dictionary) -> void:
-	var shield := PackedVector2Array([c + Vector2(-w, -h * 0.5), c + Vector2(w, -h * 0.5), c + Vector2(w, h * 0.05),
-		c + Vector2(w * 0.6, h * 0.35), c + Vector2(0, h * 0.55), c + Vector2(-w * 0.6, h * 0.35), c + Vector2(-w, h * 0.05)])
-	var f := Color(arms.field)
-	var s2 := Color(arms.second)
-	draw_colored_polygon(shield, f)
-	var shapes := []
-	var t := h * 0.18
-	match arms.division:
-		"pale":
-			shapes.append(_rect_pts(c + Vector2(0, -h), Vector2(w * 2, h * 2)))
-		"fess":
-			shapes.append(_rect_pts(c + Vector2(-w * 2, 0), Vector2(w * 4, h * 2)))
-		"bend":
-			shapes.append(PackedVector2Array([c + Vector2(-w - t, -h * 0.5 - t), c + Vector2(-w + t, -h * 0.5 - t), c + Vector2(w + t, h * 0.6), c + Vector2(w - t, h * 0.6)]))
-		"chevron":
-			shapes.append(PackedVector2Array([c + Vector2(-w * 1.2, h * 0.4), c + Vector2(0, -h * 0.1), c + Vector2(w * 1.2, h * 0.4), c + Vector2(w * 1.2, h * 0.4 - t * 1.6), c + Vector2(0, -h * 0.1 - t * 1.6), c + Vector2(-w * 1.2, h * 0.4 - t * 1.6)]))
-		"quarterly":
-			shapes.append(_rect_pts(c + Vector2(0, -h), Vector2(w * 2, h)))
-			shapes.append(_rect_pts(c + Vector2(-w * 2, 0), Vector2(w * 2, h)))
-		"cross":
-			shapes.append(_rect_pts(c + Vector2(-t * 0.6, -h), Vector2(t * 1.2, h * 2)))
-			shapes.append(_rect_pts(c + Vector2(-w * 2, -t * 0.6 - h * 0.05), Vector2(w * 4, t * 1.2)))
-		"saltire":
-			shapes.append(PackedVector2Array([c + Vector2(-w - t, -h * 0.5), c + Vector2(-w + t, -h * 0.5), c + Vector2(w + t, h * 0.6), c + Vector2(w - t, h * 0.6)]))
-			shapes.append(PackedVector2Array([c + Vector2(w - t, -h * 0.5), c + Vector2(w + t, -h * 0.5), c + Vector2(-w + t, h * 0.6), c + Vector2(-w - t, h * 0.6)]))
-	for sh in shapes:
-		for piece in Geometry2D.intersect_polygons(shield, sh):
-			if piece.size() >= 3:
-				draw_colored_polygon(piece, s2)
-	var cc := c + Vector2(0, -h * 0.05)
-	var cr := minf(w, h) * 0.32
-	var charge_col := s2 if arms.division in ["plain", "bend", "chevron", "saltire"] else f.lerp(s2, 0.5).darkened(0.3)
-	match arms.charge:
-		"roundel":
-			draw_circle(cc, cr, charge_col)
-		"lozenge":
-			draw_colored_polygon(PackedVector2Array([cc + Vector2(0, -cr * 1.3), cc + Vector2(cr, 0), cc + Vector2(0, cr * 1.3), cc + Vector2(-cr, 0)]), charge_col)
-		"star":
-			var pts := PackedVector2Array()
-			for i in 10:
-				var a := -PI * 0.5 + TAU * i / 10.0
-				pts.append(cc + Vector2(cos(a), sin(a)) * (cr * 1.2 if i % 2 == 0 else cr * 0.5))
-			draw_colored_polygon(pts, charge_col)
-	draw_polyline(shield + PackedVector2Array([shield[0]]), Color(0.15, 0.12, 0.1), 1.0)
+	Art.arms(self, c, w, h, arms)
 
 
-static func _rect_pts(p: Vector2, sz: Vector2) -> PackedVector2Array:
-	return PackedVector2Array([p, p + Vector2(sz.x, 0), p + sz, p + Vector2(0, sz.y)])
-
-
-## Their face (helm off, in the herald's lists): it shows their temperament.
 func draw_face(c: Vector2, r: float, temper: String, dame: bool) -> void:
 	var ink := Color(0.12, 0.1, 0.1)
 	if dame:
@@ -1044,7 +560,8 @@ func fast_rect() -> Rect2:
 # ── Drawing ──────────────────────────────────────────────────────────────────
 
 func _draw() -> void:
-	draw_rect(Rect2(-200, -200, W + 400, H + 400), Color(0.08, 0.07, 0.06))
+	if not mode in ["watch", "result"]:
+		draw_rect(Rect2(-200, -200, W + 400, H + 400), Color(0.08, 0.07, 0.06))
 	match mode:
 		"title":
 			_draw_title()
@@ -1303,85 +820,33 @@ func _draw_roll() -> void:
 	button(panel_buttons().back, "BACK", Color(0.8, 0.75, 0.65))
 
 
-## A contest, side-on: the sky, the stands full of people (cheering at the
-## big moments), the field, the contest, the scores, the commentator.
+## Over the contest: the scores, the commentator, the speed.
 func _draw_watch() -> void:
-	draw_rect(Rect2(0, 0, W, 110), Color(0.55, 0.72, 0.9))
-	draw_rect(Rect2(0, 60, W, 50), Color(0.62, 0.78, 0.92))
-	for i in 5:  # far hills
-		draw_colored_polygon(_ellipse(Vector2(40 + i * 110, 112), 80, 22), Color(0.45, 0.62, 0.42))
-	# the stands: tiers of people, banners along the top
-	draw_rect(Rect2(0, 96, W, 52), Color(0.45, 0.32, 0.2))
-	for row in 3:
-		for i in 40:
-			var x := 6.0 + i * 12.0 + row * 4.0
-			var jump := sin(Time.get_ticks_msec() / 70.0 + i * 1.7 + row) * 2.5 if cheer > 0.0 else sin(Time.get_ticks_msec() / 400.0 + i) * 0.5
-			var y := 108.0 + row * 13.0 + jump
-			draw_rect(Rect2(x - 3, y, 6, 6), Color.from_hsv(fposmod(i * 0.37 + row * 0.2, 1.0), 0.4, 0.7))
-			draw_circle(Vector2(x, y - 2), 2.6, Color(0.95, 0.8, 0.65))
-	for i in 12:
-		var bx := 20.0 + i * 40.0
-		draw_colored_polygon(PackedVector2Array([Vector2(bx, 92), Vector2(bx + 14, 92), Vector2(bx + 7, 104)]), Color.from_hsv(fposmod(i * 0.21, 1.0), 0.6, 0.8))
-	draw_rect(Rect2(0, 92, W, 3), Color(0.35, 0.22, 0.12))
-	draw_rect(Rect2(0, 148, W, 74), Color(0.78, 0.7, 0.5))  # the field
-	draw_rect(Rect2(0, 148, W, 4), Color(0.55, 0.4, 0.25))
-	if res.is_empty():
+	if arena == null:
 		return
-	match res.event:
-		"joust":
-			_draw_joust()
-		"ring":
-			_draw_ring()
-		"quintain":
-			_draw_quintain()
-	for b in bodies:
-		draw_body(b)
-	for p in parts:
-		draw_rect(Rect2(p[0] - Vector2(p[4], p[4]) * 0.5, Vector2(p[4], p[4] * 0.6)), Color(p[3], clampf(p[2] * 2.0, 0.0, 1.0)))
-	for p in pops:
-		mid(p[1].x, p[1].y, p[0], Color(1, 0.95, 0.5, clampf(p[2] * 2.0, 0.0, 1.0)), 2, true)
 	_draw_scores()
-	# the commentator
-	box(Rect2(4, 224, W - 8, 42), Color(0.08, 0.06, 0.05, 0.88), Color(0.85, 0.65, 0.25), 6, false)
+	box(Rect2(4, 228, W - 8, 38), Color(0.08, 0.06, 0.05, 0.85), Color(0.85, 0.65, 0.25), 6, false)
 	for i in lines.size():
 		var latest := i == lines.size() - 1
-		text(Vector2(10, 228 + i * 12), lines[i][0], Color(1.0, 0.9, 0.55) if latest else Color(0.7, 0.68, 0.62))
+		text(Vector2(10, 230 + i * 11), lines[i][0], Color(1.0, 0.9, 0.55) if latest else Color(0.7, 0.68, 0.62))
 	if mode == "watch":
 		button(fast_rect(), "x3" if fast else ">>", Color(1.0, 0.78, 0.3) if fast else Color(0.8, 0.75, 0.65))
 
 
-## The scores, top left: the joust's two (and the pass), or everyone's
-## points at the ring / the quintain (whose run it is lit).
+## The scores, top left: the joust's two (and the pass), or everyone's points
+## at the ring / the quintain (whose run it is lit).
 func _draw_scores() -> void:
 	var ks := ks_of(cur)
-	var r := run_now()
-	if r.is_empty():
-		r = res.runs[-1]
-	if res.event == "joust":
-		box(Rect2(4, 18, 220, 40), Color(0.08, 0.06, 0.05, 0.8), Color(0.85, 0.65, 0.25), 5, false)
-		var pts: Array = r.pts if hit_done or mode == "result" else (res.runs[ri - 1].pts if ri > 0 else [0, 0])
-		text(Vector2(10, 21), "PASS %d" % r.pass, Color(0.85, 0.8, 0.7))
-		for s in 2:
-			draw_arms(Vector2(14, 37 + s * 11), 4.0, 9.0, ks[s].arms)
-			text(Vector2(22, 33 + s * 11), ks[s].name, Color(0.95, 0.95, 0.9))
-			text(Vector2(212 - w(str(pts[s])), 33 + s * 11), str(pts[s]), Color(1.0, 0.88, 0.45))
-		_draw_bet_line(Vector2(240, 21))
-		return
-	var shown: Array = r.get("pts_now", []) if hit_done or mode == "result" else (res.runs[ri - 1].get("pts_now", []) if ri > 0 else [])
 	var h := 10.0 * ks.size() + 14
 	box(Rect2(4, 18, 220, h), Color(0.08, 0.06, 0.05, 0.8), Color(0.85, 0.65, 0.25), 5, false)
-	var rd: int = r.get("round", 0)
-	var head := ("ROUND %d" % (rd + 1)) if rd < 3 else "RIDE-OFF"
-	if res.event == "ring" and rd < 3:
-		head += "  -  RING WORTH %d" % Events.RING_PTS[rd]
-	text(Vector2(10, 20), head, Color(0.85, 0.8, 0.7))
+	text(Vector2(10, 20), arena.label, Color(0.85, 0.8, 0.7))
 	for i in ks.size():
-		var lit: bool = i == r.get("rider", -1)
+		var lit: bool = arena.event != "joust" and i == arena.rider
 		draw_arms(Vector2(14, 34 + i * 10), 3.5, 8.0, ks[i].arms)
-		text(Vector2(22, 30 + i * 10), ks[i].name, Color(1.0, 0.9, 0.5) if lit else Color(0.85, 0.85, 0.8))
-		var p := str(shown[i]) if i < shown.size() else "0"
+		text(Vector2(22, 30 + i * 10), ks[i].name, Color(1.0, 0.9, 0.5) if lit else Color(0.9, 0.9, 0.85))
+		var p := str(arena.scores[i])
 		text(Vector2(212 - w(p), 30 + i * 10), p, Color(1.0, 0.88, 0.45))
-	_draw_bet_line(Vector2(240, 21))
+	_draw_bet_line(Vector2(234, 21))
 
 
 func _draw_bet_line(at: Vector2) -> void:
@@ -1395,7 +860,7 @@ func _draw_bet_line(at: Vector2) -> void:
 
 func _draw_result() -> void:
 	box(Rect2(110, 60, 260, 84), Color(0.08, 0.06, 0.05, 0.92), Color(0.95, 0.75, 0.3), 8, true, 2)
-	var k: Dictionary = roster[card[cur].knights[res.winner]]
+	var k: Dictionary = roster[card[cur].knights[win]]
 	draw_arms(Vector2(240, 82), 9.0, 20.0, k.arms)
 	mid(240, 96, k.name + " WINS!", Color(1.0, 0.85, 0.4), 2)
 	var line := "YOU DIDN'T BET"
