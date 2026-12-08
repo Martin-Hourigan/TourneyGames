@@ -31,7 +31,8 @@ const FOLK_LINES := ["I BET ON THE HORSE ONCE. NOT THE KNIGHT. THE HORSE.", "NEV
 	"SIR CUTHBERT OWES ME A CABBAGE.", "THE QUINTAIN GOT MY UNCLE. TWICE.", "I'VE SEEN A RING SPEARED. ONCE.",
 	"THE ONES WHO WAVE TO THE CROWD NEVER WIN.", "HAVE YOU SEEN MY GOOSE?", "THE PIES HERE ARE MOSTLY GRAVEL."]
 
-static var test_mode := false  # testing mode: a fortune, every contest open, its own save
+static var test_mode := false
+var show_more := false  # (the title: the older modes shown)  # testing mode: a fortune, every contest open, its own save
 
 var rng := RandomNumberGenerator.new()
 var roster: Array = []
@@ -188,14 +189,16 @@ func tap(p: Vector2) -> void:
 	match mode:
 		"title":
 			var t := title_buttons()
-			if t.play.has_point(p):
+			if t.play.has_point(p):  # the main mode: the tourney of the dead
+				get_tree().change_scene_to_file("res://scenes/dread.tscn")
+			elif t.more.has_point(p):
+				show_more = not show_more
+			elif show_more and t.medieval.has_point(p):  # (the first one: the medieval tourney)
 				start_game()
 			elif t.testing.has_point(p):
 				test_mode = not test_mode
 				_save_settings()
-			elif t.dread.has_point(p):  # the other mode: the tourney of the dead
-				get_tree().change_scene_to_file("res://scenes/dread.tscn")
-			elif t.lab.has_point(p):  # the horses on their own
+			elif show_more and t.lab.has_point(p):  # the horses on their own
 				get_tree().change_scene_to_file("res://scenes/horse_lab.tscn")
 			elif t.update.has_point(p):
 				update_tap()
@@ -524,7 +527,8 @@ static func money(n: int) -> String:
 # ── Where things are ─────────────────────────────────────────────────────────
 
 func title_buttons() -> Dictionary:
-	return {"play": Rect2(190, 136, 100, 24), "dread": Rect2(170, 164, 140, 18), "testing": Rect2(170, 186, 140, 18), "lab": Rect2(170, 208, 140, 18), "update": Rect2(170, 230, 140, 18)}
+	return {"play": Rect2(190, 136, 100, 24), "testing": Rect2(170, 166, 140, 18), "more": Rect2(170, 188, 140, 18), "update": Rect2(170, 210, 140, 18),
+		"medieval": Rect2(96, 236, 140, 18), "lab": Rect2(244, 236, 140, 18)}
 
 
 func menu_rect() -> Rect2:
@@ -617,25 +621,27 @@ func _draw_strip() -> void:
 
 func _draw_title() -> void:
 	# the lists at dusk, banners, the name
-	draw_rect(Rect2(0, 0, W, H), Color(0.3, 0.35, 0.6))
-	draw_rect(Rect2(0, 150, W, 120), Color(0.3, 0.5, 0.28))
+	draw_rect(Rect2(0, 0, W, H), Color(0.12, 0.07, 0.18))
+	draw_rect(Rect2(0, 150, W, 120), Color(0.16, 0.13, 0.12))
 	for i in 9:
 		var x := 30.0 + i * 54.0
 		draw_rect(Rect2(x, 40, 2, 110), Color(0.4, 0.3, 0.2))
 		var col := Color.from_hsv(fposmod(i * 0.17, 1.0), 0.6, 0.8)
 		var wv := sin(Time.get_ticks_msec() / 300.0 + i) * 3.0
 		draw_colored_polygon(PackedVector2Array([Vector2(x + 2, 42), Vector2(x + 26, 46 + wv), Vector2(x + 2, 54)]), col)
-	mid(240, 70, "TOURNEY GAMES", Color(1.0, 0.85, 0.35), 4, true)
-	mid(240, 104, "BET ON THE KNIGHTS. WATCH THEM FALL OFF.", Color(0.95, 0.92, 0.85), 1, true)
+	mid(240, 70, "DREAD JOUST", Color(0.5, 1.0, 0.6), 4, true)
+	mid(240, 104, "THE TOURNEY OF THE DEAD. BET YOUR SOULS.", Color(0.95, 0.92, 0.85), 1, true)
 	var t := title_buttons()
 	button(t.play, "PLAY", Color(1.0, 0.8, 0.3))
 	button(t.testing, "TESTING MODE: " + ("ON" if test_mode else "OFF"), Color(0.85, 0.6, 0.3) if test_mode else Color(0.75, 0.72, 0.65))
-	button(t.dread, "DREAD JOUST", Color(0.35, 0.6, 0.4))
-	button(t.lab, "HORSE LAB", Color(0.75, 0.6, 0.4))
+	button(t.more, "MORE MODES" if not show_more else "HIDE MODES", Color(0.6, 0.55, 0.7))
+	if show_more:
+		button(t.medieval, "MEDIEVAL TOURNEY", Color(0.75, 0.6, 0.4))
+		button(t.lab, "HORSE LAB", Color(0.75, 0.6, 0.4))
 	button(t.update, update_label(), Color(0.6, 0.7, 0.85))
 	text(Vector2(W - 6 - w("V" + Update.current()), H - 12), "V" + Update.current(), Color(0.85, 0.85, 0.9))
 	if test_mode:
-		mid(240, 254, "A FORTUNE TO BET, EVERY CONTEST OPEN, ITS OWN SAVE", Color(0.95, 0.9, 0.8), 1, true)
+		mid(240, 258, "A FORTUNE TO BET, ITS OWN SAVE", Color(0.95, 0.9, 0.8), 1, true)
 
 
 ## The tournament ground from above.
