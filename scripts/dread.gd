@@ -27,6 +27,7 @@ var riders: Array = []  # {name, steed, body, speed, aim, grit, w, n}
 var coins := 0
 var bout: Array = [0, 1]
 var event := "joust"  # joust, archery, duel
+const EVENTS_ON := false  # (archery and the duel: off for now)
 const EVENT_NAMES := {"joust": "THE JOUST", "archery": "ARCHERY", "duel": "THE DUEL - RAPIERS"}
 var mode := "bet"  # bet, ride, result
 var pick := -1
@@ -119,7 +120,9 @@ func _next_bout() -> void:
 	var b := (a + 1 + rng.randi() % (riders.size() - 1)) % riders.size()
 	bout = [a, b]
 	var roll := rng.randf()
-	event = "joust" if roll < 0.5 else ("archery" if roll < 0.75 else "duel")
+	event = "joust"  # (archery and the duel are switched off for now - the joust's the thing)
+	if EVENTS_ON:
+		event = "joust" if roll < 0.5 else ("archery" if roll < 0.75 else "duel")
 	var ws := []
 	var total := 0.0
 	for i in bout:
