@@ -339,7 +339,7 @@ func _knight_control() -> void:
 		return
 	# their own muscles keep their shape (sitting up is up to the seat, the
 	# stirrup and the reins)
-	_muscle(k_head, knight, 0.0, 6000.0, 150.0)
+	_muscle(k_head, knight, 0.0, 30000.0, 900.0)  # (holding the helm steady on the shoulders)
 	_muscle(k_leg, knight, 0.0, 70000.0 * kn.core, 2500.0 * kn.core)  # (the leg's held by the stirrup: this holds them up)
 	_muscle(k_arm, knight, 0.0, 30000.0 * kn.core, 600.0)
 	if lance != null:  # couched: braced against the body, held level - or pointed (a little) at what they're aiming for

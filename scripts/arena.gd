@@ -146,7 +146,7 @@ func _new_rig(k: Dictionary, d: int, x: float, side: int) -> Node2D:
 	var u := func(n: int) -> float: return float((h >> (n * 4)) & 15) / 15.0  # (the same build every time for this knight)
 	var shape := {"thigh": 15.0 + 3.0 * u.call(0), "shin": 16.0 + 4.0 * u.call(1), "body": 44.0 + 8.0 * u.call(2), "depth": 12.0 + 3.0 * u.call(3),
 		"neck": 0.9 + 0.3 * u.call(4), "tone": 1.05 + 0.4 * k.get("balance", 0.6)}
-	var gait := {"catch": 10.0, "freq": 1.8 + 1.0 * k.speed * (1.15 if k.temper == "reckless" else (0.88 if k.temper == "cautious" else 1.0))}
+	var gait := {"catch": 10.0, "stride": 7.0, "freq": 1.8 + 1.0 * k.speed * (1.15 if k.temper == "reckless" else (0.88 if k.temper == "cautious" else 1.0))}
 	var build_k := {"size": 0.95 + 0.15 * u.call(5), "weight": 0.9 + 0.3 * u.call(6), "grip": 0.8 + 0.4 * k.nerve + 0.3 * k.strength,
 		"core": 0.8 + 0.5 * k.strength, "lance": 70.0 + 10.0 * u.call(7), "lance_w": 0.8}
 	r.build(Vector2(x, GROUND), d, G_BIT, HORSE_A if side == 0 else HORSE_B, Color(k.horse), gait, shape)
