@@ -12,10 +12,13 @@ extends Node2D
 const Part = preload("res://scripts/part.gd")
 const Art = preload("res://scripts/art.gd")
 
-const H := 38.0  # the body's middle, this far up when stood
 const HIP_DROP := 5.0
-const THIGH := 16.0
-const SHIN := 18.0
+## Its build (each horse its own): leg lengths, body length and depth, neck
+## (the head and neck's size), muscle tone (how strong every muscle is).
+var THIGH := 16.0
+var SHIN := 18.0
+var H := 38.0  # the body's middle, this far up when stood
+var shape := {"thigh": 16.0, "shin": 18.0, "body": 48.0, "depth": 14.0, "neck": 1.0, "tone": 1.0}
 
 ## How it moves (the lab tunes these; each horse its own):
 var gait := {
@@ -43,25 +46,43 @@ var fallen := false
 var on := true  # (its muscles working)
 
 
-func build(at: Vector2, d: int, ground_bit: int, layer: int, col: Color, g := {}) -> void:
+func build(at: Vector2, d: int, ground_bit: int, layer: int, col: Color, g := {}, made := {}) -> void:
 	origin = at
 	dir = d
 	color = col
+	for key in made:
+		shape[key] = made[key]
+	THIGH = shape.thigh
+	SHIN = shape.shin
+	var leg := THIGH + SHIN
+	H = leg * 0.91 + shape.depth * 0.5 - 2.0
+	# the gait to suit the legs (unless it's given)
+	gait.stand = leg * 0.91
+	gait.stride = leg * 0.3
+	gait.lift = leg * 0.25
 	for key in g:
 		gait[key] = g[key]
-	body = _part(Art.box_pts(48, 14), Vector2(0, -H), 10.0, layer, ground_bit, col)
-	head = _part(PackedVector2Array([Vector2(-3, 4), Vector2(3, -3), Vector2(14, -17), Vector2(23, -16), Vector2(25, -9), Vector2(13, -7), Vector2(3, 7)]),
-		Vector2(21, -H - 4), 1.0, layer, ground_bit, col)
+	for key in ["hip_kp", "hip_kd", "knee_kp", "knee_kd"]:
+		gait[key] *= shape.tone
+	var bl: float = shape.body
+	var dp: float = shape.depth
+	var size := bl * dp / (48.0 * 14.0)
+	body = _part(Art.box_pts(bl, dp), Vector2(0, -H), 10.0 * size, layer, ground_bit, col)
+	var nk: float = shape.neck
+	var hpts := PackedVector2Array()
+	for q in [Vector2(-3, 4), Vector2(3, -3), Vector2(14, -17), Vector2(23, -16), Vector2(25, -9), Vector2(13, -7), Vector2(3, 7)]:
+		hpts.append(q * nk)
+	head = _part(hpts, Vector2(bl * 0.44, -H - dp * 0.3), 1.0 * nk * nk, layer, ground_bit, col)
 	head.paint = func(ci: CanvasItem):
-		ci.draw_circle(Vector2(18 * dir, -13), 1.2, Color(0.05, 0.05, 0.05))
-		ci.draw_line(Vector2(13 * dir, -16), Vector2(14 * dir, -21), col.darkened(0.2), 2.0)
-	_pin(body, head, Vector2(21, -H - 4))
-	var tail := _part(PackedVector2Array([Vector2(0, -1), Vector2(2, 2), Vector2(-5, 16), Vector2(-9, 14)]), Vector2(-24, -H - 4), 0.1, 0, 0, col.darkened(0.4))
-	_pin(body, tail, Vector2(-24, -H - 4))
+		ci.draw_circle(Vector2(18 * dir, -13) * nk, 1.2, Color(0.05, 0.05, 0.05))
+		ci.draw_line(Vector2(13 * dir, -16) * nk, Vector2(14 * dir, -21) * nk, col.darkened(0.2), 2.0)
+	_pin(body, head, Vector2(bl * 0.44, -H - dp * 0.3))
+	var tail := _part(PackedVector2Array([Vector2(0, -1), Vector2(2, 2), Vector2(-5, 16), Vector2(-9, 14)]), Vector2(-bl * 0.5, -H - dp * 0.3), 0.1, 0, 0, col.darkened(0.4))
+	_pin(body, tail, Vector2(-bl * 0.5, -H - dp * 0.3))
 	for i in 4:
-		var hx: float = [18.0, 18.0, -18.0, -18.0][i]
+		var hx: float = [1.0, 1.0, -1.0, -1.0][i] * (bl * 0.5 - 6.0)
 		var lc := col.darkened(0.3 if i % 2 == 1 else 0.0)
-		var hip := Vector2(hx, -H + HIP_DROP)
+		var hip := Vector2(hx, -H + dp * 0.5 - 2.0)
 		var th := _part(Art.box_pts(6, THIGH), hip + Vector2(0, THIGH / 2), 1.0, 0, ground_bit, lc)
 		_pin(body, th, hip)
 		var knee := hip + Vector2(0, THIGH)
@@ -160,7 +181,7 @@ func control(dt: float) -> void:
 			body.apply_torque(level / n_down)
 			thighs[i].apply_torque(-level / n_down)
 	# the head held up on its neck
-	_muscle(head, body, 0.0, 3000.0, 100.0)
+	_muscle(head, body, 0.0, 3000.0 * shape.neck * shape.neck * shape.neck, 100.0 * shape.neck * shape.neck)
 
 
 ## Where a hoof should be (from under its hip, facing right) at this point in

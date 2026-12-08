@@ -21,10 +21,14 @@ var falls: Array = []
 var started: Array = []
 var stuck: Array = []  # [x a while back, how long it's been about there]
 var _font: Font
+var rng := RandomNumberGenerator.new()
+var lanes: Array = []  # this set's horses: {name, color, gait, shape}
 
 
 func _ready() -> void:
 	Engine.physics_ticks_per_second = TICKS
+	rng.randomize()
+	_roll()
 	for i in LANES.size():
 		var g := StaticBody2D.new()
 		var cs := CollisionShape2D.new()
@@ -47,6 +51,22 @@ func _ready() -> void:
 		_spawn(i)
 
 
+## A new random set: each horse its own legs, body, neck, muscle tone, stride.
+func _roll() -> void:
+	lanes.clear()
+	for i in LANES.size():
+		var sh := {"thigh": rng.randf_range(11.0, 21.0), "shin": rng.randf_range(12.0, 23.0), "body": rng.randf_range(34.0, 62.0),
+			"depth": rng.randf_range(10.0, 19.0), "neck": rng.randf_range(0.7, 1.4), "tone": rng.randf_range(0.45, 1.4)}
+		var g := {"catch": 10.0, "freq": rng.randf_range(1.6, 3.0)}
+		var kind := "TROT"
+		if rng.randf() < 0.15:
+			kind = "BOUND"
+			g.offsets = [0.0, 0.0, PI, PI]
+			g.duty = 0.5
+		lanes.append({"name": "%s  LEGS %d+%d  BODY %dx%d  NECK %.1f  TONE %.1f  %.1f HZ" % [kind, sh.thigh, sh.shin, sh.body, sh.depth, sh.neck, sh.tone, g.freq],
+			"color": Color.from_hsv(rng.randf_range(0.04, 0.1), rng.randf_range(0.2, 0.7), rng.randf_range(0.25, 0.9)), "gait": g, "shape": sh})
+
+
 func ground_y(i: int) -> float:
 	return 16.0 + LANE_H * (i + 1)
 
@@ -56,7 +76,7 @@ func _spawn(i: int) -> void:
 		horses[i].queue_free()
 	var h := Horse.new()
 	add_child(h)
-	h.build(Vector2(40, ground_y(i)), 1, 1 << i, 0, LANES[i].color, LANES[i].gait.duplicate())
+	h.build(Vector2(40, ground_y(i)), 1, 1 << i, 0, lanes[i].color, lanes[i].gait.duplicate(), lanes[i].shape)
 	horses[i] = h
 	fallen_t[i] = 0.0
 	started[i] = Time.get_ticks_msec() / 1000.0
@@ -95,6 +115,7 @@ func _input(e: InputEvent) -> void:
 			Engine.physics_ticks_per_second = 240
 			get_tree().change_scene_to_file("res://scenes/main.tscn")
 			return
+		_roll()  # a new random set
 		for i in horses.size():
 			falls[i] = 0
 			_spawn(i)
@@ -117,9 +138,9 @@ func _draw() -> void:
 		draw_rect(Rect2(-200, gy, 880, 2), Color(0.55, 0.4, 0.25))
 		var h = horses[i]
 		var speed: float = (h.x() - 40.0) / maxf(0.5, Time.get_ticks_msec() / 1000.0 - started[i]) if h != null else 0.0
-		var label := "%s   %d PX/S   FALLS %d" % [LANES[i].name, roundi(speed), falls[i]]
-		draw_string_outline(font(), Vector2(52, gy - LANE_H + 26), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 3, Color(0, 0, 0, 0.6))
-		draw_string(font(), Vector2(52, gy - LANE_H + 26), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1))
+		var label := "%s   %d PX/S   FALLS %d" % [lanes[i].name, roundi(speed), falls[i]]
+		draw_string_outline(font(), Vector2(8, gy - LANE_H + 26), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 3, Color(0, 0, 0, 0.6))
+		draw_string(font(), Vector2(8, gy - LANE_H + 26), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1))
 	draw_rect(Rect2(0, 0, 480, 14), Color(0.1, 0.07, 0.05, 0.92))
 	draw_string(font(), Vector2(6, 10), "< BACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.95, 0.9, 0.8))
-	draw_string(font(), Vector2(170, 10), "THE HORSE LAB  -  TAP TO START AGAIN", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1.0, 0.88, 0.5))
+	draw_string(font(), Vector2(170, 10), "THE HORSE LAB  -  TAP FOR NEW RANDOM HORSES", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1.0, 0.88, 0.5))
