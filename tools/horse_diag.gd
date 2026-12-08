@@ -30,6 +30,8 @@ func _go() -> void:
 	var h = Horse.new()
 	root.add_child(h)
 	h.build(Vector2(0, 200), 1, 1, 2, Color(0.6, 0.4, 0.2), g)
+	if OS.get_environment("K") == "1":
+		h.add_knight(Color(0.7, 0.2, 0.2))
 	var T := float(OS.get_environment("T")) if OS.get_environment("T") != "" else 10.0
 	var t := 0.0
 	var next := 0.0
@@ -47,5 +49,5 @@ func _go() -> void:
 		if t >= next:
 			next += 1.0
 			print("  t%.0f x%.0f h%.0f ang%.2f v%.0f down%s" % [t, h.x(), h.height(), h.body.rotation, h.body.linear_velocity.x, str(h.feet_down())])
-	print("RESULT dist=%.0f speed=%.0f min_h=%.0f max_ang=%.2f fell=%.1f" % [h.x(), h.x() / T, min_h, max_ang, fell_at])
+	print("RESULT dist=%.0f speed=%.0f min_h=%.0f max_ang=%.2f fell=%.1f rider_off=%s holds=%s k_ang=%.2f" % [h.x(), h.x() / T, min_h, max_ang, fell_at, h.rider_off, str(h.holds.map(func(x): return x.name)), h.knight.rotation if h.knight else 0.0])
 	quit(0)

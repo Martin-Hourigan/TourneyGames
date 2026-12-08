@@ -77,6 +77,9 @@ func _spawn(i: int) -> void:
 	var h := Horse.new()
 	add_child(h)
 	h.build(Vector2(40, ground_y(i)), 1, 1 << i, 0, lanes[i].color, lanes[i].gait.duplicate(), lanes[i].shape)
+	h.add_knight(Color.from_hsv(rng.randf(), 0.6, 0.7))
+	for p in [h.knight, h.k_head, h.k_leg, h.k_arm]:  # (on this lane's ground)
+		p.collision_mask = 1 << i
 	horses[i] = h
 	fallen_t[i] = 0.0
 	started[i] = Time.get_ticks_msec() / 1000.0
@@ -138,7 +141,7 @@ func _draw() -> void:
 		draw_rect(Rect2(-200, gy, 880, 2), Color(0.55, 0.4, 0.25))
 		var h = horses[i]
 		var speed: float = (h.x() - 40.0) / maxf(0.5, Time.get_ticks_msec() / 1000.0 - started[i]) if h != null else 0.0
-		var label := "%s   %d PX/S   FALLS %d" % [lanes[i].name, roundi(speed), falls[i]]
+		var label := "%s   %d PX/S   FALLS %d" % [lanes[i].name, roundi(speed), falls[i]] + ("   RIDER OFF!" if h != null and h.rider_off else "")
 		draw_string_outline(font(), Vector2(8, gy - LANE_H + 26), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 3, Color(0, 0, 0, 0.6))
 		draw_string(font(), Vector2(8, gy - LANE_H + 26), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1))
 	draw_rect(Rect2(0, 0, 480, 14), Color(0.1, 0.07, 0.05, 0.92))

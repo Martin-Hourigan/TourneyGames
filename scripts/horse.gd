@@ -39,6 +39,8 @@ var origin := Vector2.ZERO
 var color := Color(0.55, 0.35, 0.2)
 var body: RigidBody2D
 var head: RigidBody2D
+var neck: RigidBody2D
+var parts: Array = []  # (for the outline round the whole horse)
 var thighs: Array = []
 var shins: Array = []
 var phase := 0.0
@@ -69,14 +71,22 @@ func build(at: Vector2, d: int, ground_bit: int, layer: int, col: Color, g := {}
 	var size := bl * dp / (48.0 * 14.0)
 	body = _part(Art.box_pts(bl, dp), Vector2(0, -H), 10.0 * size, layer, ground_bit, col)
 	var nk: float = shape.neck
+	# the neck (from the body's front, up and forward), the head on top of it
+	var base := Vector2(bl * 0.44, -H - dp * 0.3)
+	var npts := PackedVector2Array()
+	for q in [Vector2(-3, 3), Vector2(3, -4), Vector2(14, -17), Vector2(19, -12), Vector2(6, 4)]:
+		npts.append(q * nk)
+	neck = _part(npts, base, 0.6 * nk * nk, layer, ground_bit, col)
+	_pin(body, neck, base)
+	var top := base + Vector2(16, -15) * nk
 	var hpts := PackedVector2Array()
-	for q in [Vector2(-3, 4), Vector2(3, -3), Vector2(14, -17), Vector2(23, -16), Vector2(25, -9), Vector2(13, -7), Vector2(3, 7)]:
+	for q in [Vector2(-3, -4), Vector2(8, -3), Vector2(12, 1), Vector2(10, 5), Vector2(-2, 3)]:
 		hpts.append(q * nk)
-	head = _part(hpts, Vector2(bl * 0.44, -H - dp * 0.3), 1.0 * nk * nk, layer, ground_bit, col)
+	head = _part(hpts, top, 0.4 * nk * nk, layer, ground_bit, col)
 	head.paint = func(ci: CanvasItem):
-		ci.draw_circle(Vector2(18 * dir, -13) * nk, 1.2, Color(0.05, 0.05, 0.05))
-		ci.draw_line(Vector2(13 * dir, -16) * nk, Vector2(14 * dir, -21) * nk, col.darkened(0.2), 2.0)
-	_pin(body, head, Vector2(bl * 0.44, -H - dp * 0.3))
+		ci.draw_circle(Vector2(2 * dir, -1) * nk, 1.2, Color(0.05, 0.05, 0.05))
+		ci.draw_line(Vector2(-2 * dir, -4) * nk, Vector2(-1 * dir, -8) * nk, col.darkened(0.2), 2.0)
+	_pin(neck, head, top)
 	var tail := _part(PackedVector2Array([Vector2(0, -1), Vector2(2, 2), Vector2(-5, 16), Vector2(-9, 14)]), Vector2(-bl * 0.5, -H - dp * 0.3), 0.1, 0, 0, col.darkened(0.4))
 	_pin(body, tail, Vector2(-bl * 0.5, -H - dp * 0.3))
 	for i in 4:
@@ -97,10 +107,25 @@ func build(at: Vector2, d: int, ground_bit: int, layer: int, col: Color, g := {}
 		_pin(th, sh, knee)
 		thighs.append(th)
 		shins.append(sh)
-	# the far legs behind the body, the near ones in front
+	# the outline round the whole horse: every part, a little bigger, dark, behind
+	var line: Node2D = load("res://scripts/painter.gd").new()
+	line.z_index = 0
+	line.paint = func(ci: CanvasItem):
+		for q in parts:
+			if not is_instance_valid(q):
+				continue
+			for grown in Geometry2D.offset_polygon(q.pts, 1.3):
+				var outl := PackedVector2Array()
+				for v in grown:
+					outl.append(q.transform * v)
+				if outl.size() >= 3:
+					ci.draw_colored_polygon(outl, Color(0.12, 0.08, 0.06))
+	add_child(line)
+	# drawn in order: the outline, the far legs, then the rest
+	move_child(line, 0)
 	for i in [1, 3]:
-		thighs[i].z_index = -1
-		shins[i].z_index = -1
+		move_child(thighs[i], 1)
+		move_child(shins[i], 1)
 
 
 func _v(p: Vector2) -> Vector2:
@@ -114,6 +139,8 @@ func _part(pts: PackedVector2Array, at: Vector2, mass: float, layer: int, mask: 
 		m.append(_v(q))
 	p.pts = m
 	p.fill = fill
+	p.edge = Color(0, 0, 0, 0)  # (no outline per part: one round the whole horse)
+	parts.append(p)
 	var cs := CollisionShape2D.new()
 	var shp := ConvexPolygonShape2D.new()
 	shp.set_point_cloud(m)
@@ -159,6 +186,7 @@ func control(dt: float) -> void:
 	var ang := wrapf(body.rotation, -PI, PI)
 	if absf(ang) > 1.3:
 		fallen = true
+	_knight_control()
 	if not on:
 		return
 	phase += dt * gait.freq * TAU
@@ -181,7 +209,9 @@ func control(dt: float) -> void:
 			body.apply_torque(level / n_down)
 			thighs[i].apply_torque(-level / n_down)
 	# the head held up on its neck
-	_muscle(head, body, 0.0, 3000.0 * shape.neck * shape.neck * shape.neck, 100.0 * shape.neck * shape.neck)
+	var nk3: float = shape.neck * shape.neck * shape.neck
+	_muscle(neck, body, 0.0, 2500.0 * nk3, 80.0 * shape.neck * shape.neck)
+	_muscle(head, neck, 0.0, 600.0 * nk3, 20.0 * shape.neck * shape.neck)
 
 
 ## Where a hoof should be (from under its hip, facing right) at this point in
@@ -207,6 +237,106 @@ func _reach(foot: Vector2, knee_way: int) -> Vector2:
 	var f := foot.normalized() * d
 	var a2 := atan2(-(f - knee).x, (f - knee).y)
 	return Vector2(a1, wrapf(a2 - a1, -PI, PI))
+
+
+# ── A knight on top: not glued on ───────────────────────────────────────────
+
+var knight: RigidBody2D  # (the body; null: none)
+var k_head: RigidBody2D
+var k_leg: RigidBody2D
+var k_arm: RigidBody2D
+var holds: Array = []  # what keeps them on - springs that snap: {name, a, pa, b, pb, k, snap}
+var rider_off := false
+var pins: Array = []  # (seat, stirrup, grip)
+var hold_v := 70.0  # jolted faster than this (knight against horse, px/s): off
+var jolt := 0.0
+
+
+## A knight sat on: seat on the saddle, foot in the stirrup, hand on the
+## reins, thighs gripping - all springs, none glued: stretch one too far and
+## it lets go; the last one gone, they're off.
+func add_knight(surcoat: Color, grip := 1.0) -> void:
+	var dp: float = shape.depth
+	var bl: float = shape.body
+	var saddle := Vector2(-2, -H - dp * 0.5)
+	var steel := Color(0.72, 0.74, 0.78)
+	# the saddle on its back: a seat with a raised back and front, a girth strap,
+	# a strap down to the stirrup
+	var leather := Color(0.42, 0.24, 0.12)
+	var top := -dp * 0.5
+	body.paint = func(ci: CanvasItem):
+		ci.draw_colored_polygon(PackedVector2Array([_v(Vector2(-10, top + 1)), _v(Vector2(-9, top - 4)), _v(Vector2(-6, top - 1)),
+			_v(Vector2(3, top - 1)), _v(Vector2(6, top - 4)), _v(Vector2(8, top + 1)), _v(Vector2(6, top + 4)), _v(Vector2(-8, top + 4))]), leather)
+		ci.draw_rect(Rect2(_v(Vector2(-1 if dir > 0 else 2, top + 3)), Vector2(3, dp - 3)), leather.darkened(0.25))
+		ci.draw_line(_v(Vector2(1, top + 3)), _v(Vector2(5, top + 13)), leather.darkened(0.4), 1.0)
+		ci.draw_rect(Rect2(_v(Vector2(3, top + 13)) - Vector2(2, 0), Vector2(4, 1.5)), steel)
+	knight = _part(Art.box_pts(10, 20), saddle + Vector2(0, -11), 1.8, 0, 1, surcoat)
+	k_head = _part(Art.box_pts(9, 10), saddle + Vector2(0, -26), 0.5, 0, 1, steel)
+	k_head.paint = func(ci: CanvasItem): ci.draw_rect(Rect2(Vector2(0 if dir > 0 else -4, -2), Vector2(4, 1.2)), Color(0.1, 0.1, 0.12))
+	_pin(knight, k_head, saddle + Vector2(0, -21))
+	k_leg = _part(PackedVector2Array([Vector2(-2, 0), Vector2(2, 0), Vector2(9, 15), Vector2(5, 16)]), saddle + Vector2(0, -2), 0.8, 0, 1, steel.darkened(0.2))
+	_pin(knight, k_leg, saddle + Vector2(0, -2))
+	k_arm = _part(PackedVector2Array([Vector2(-1.5, 0), Vector2(1.5, 0), Vector2(11, 7), Vector2(9, 9)]), saddle + Vector2(1, -17), 0.4, 0, 1, surcoat.darkened(0.15))
+	_pin(knight, k_arm, saddle + Vector2(1, -17))
+	var hip_rein := neck.to_local(origin + _v(Vector2(bl * 0.44, -H - dp * 0.3)) + _v(Vector2(4, -6) * shape.neck))
+	holds = [
+		{"name": "seat", "a": knight, "pa": _v(Vector2(0, 10)), "b": body, "pb": _v(Vector2(-2, -dp * 0.5)), "k": 2500.0 * grip, "snap": 7.0},
+		{"name": "stirrup", "a": k_leg, "pa": _v(Vector2(7, 15.5)), "b": body, "pb": Vector2.ZERO, "k": 2200.0 * grip, "snap": 10.0},
+		{"name": "reins", "a": k_arm, "pa": _v(Vector2(10, 8)), "b": neck, "pb": hip_rein, "k": 300.0 * grip, "snap": 34.0, "rope": 20.0},
+		{"name": "grip", "a": k_leg, "pa": _v(Vector2(2, 5)), "b": body, "pb": Vector2.ZERO, "k": 1800.0 * grip, "snap": 7.0},
+	]
+	# the seat, the stirrup and the thigh's grip: joints, that let go when the
+	# knight's jolted harder than they can hold (the reins: a rope, that snaps)
+	holds = holds.filter(func(h): return h.name == "reins")
+	pins.clear()
+	for at in [Vector2(-2, -H - dp * 0.5 - 1), saddle + Vector2(7, 13.5)]:
+		pins.append(_pin(body, knight if pins.is_empty() else k_leg, at))
+	hold_v = 160.0 * grip
+
+
+func _knight_control() -> void:
+	if knight == null:
+		return
+	# their own muscles keep their shape (sitting up is up to the seat, the
+	# stirrup and the reins)
+	_muscle(k_head, knight, 0.0, 6000.0, 150.0)
+	_muscle(k_leg, knight, 0.0, 70000.0, 2500.0)  # (the leg's held by the stirrup and the grip: this holds them up)
+	_muscle(k_arm, knight, 0.0, 1500.0, 40.0)
+	for h in holds.duplicate():
+		var a: RigidBody2D = h.a
+		var b: RigidBody2D = h.b
+		var ra := a.global_transform.basis_xform(h.pa)
+		var rb := b.global_transform.basis_xform(h.pb)
+		var pa := a.global_position + ra
+		var pb := b.global_position + rb
+		var stretch := pb - pa
+		if stretch.length() > h.snap:  # too far: it lets go
+			holds.erase(h)
+			continue
+		if h.has("rope"):  # (a rope: only pulls once it's taut)
+			if stretch.length() <= h.rope:
+				continue
+			stretch = stretch.normalized() * (stretch.length() - h.rope)
+		var va := a.linear_velocity + Vector2(-a.angular_velocity * ra.y, a.angular_velocity * ra.x)
+		var vb := b.linear_velocity + Vector2(-b.angular_velocity * rb.y, b.angular_velocity * rb.x)
+		var f: Vector2 = stretch * h.k + (vb - va) * h.k * 0.06
+		a.apply_force(f, ra)
+		b.apply_force(-f, rb)
+	if not pins.is_empty():
+		var at := knight.global_position - body.global_position
+		var horse_v := body.linear_velocity + Vector2(-body.angular_velocity * at.y, body.angular_velocity * at.x)
+		jolt = (knight.linear_velocity - horse_v).length()
+		if jolt > hold_v or fallen:
+			for j in pins:
+				if is_instance_valid(j):
+					j.queue_free()
+			pins.clear()
+	if not rider_off and pins.is_empty() and _off_saddle():
+		rider_off = true
+
+
+func _off_saddle() -> bool:
+	return knight.global_position.distance_to(body.global_position) > 30.0
 
 
 func x() -> float:
