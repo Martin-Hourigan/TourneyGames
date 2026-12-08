@@ -47,7 +47,7 @@ func _go() -> void:
 		if h.fallen and fell_at < 0.0:
 			fell_at = t
 		if t >= next:
-			next += 1.0
+			next += float(OS.get_environment("DT")) if OS.get_environment("DT") != "" else 1.0
 			print("  t%.0f x%.0f h%.0f ang%.2f v%.0f down%s" % [t, h.x(), h.height(), h.body.rotation, h.body.linear_velocity.x, str(h.feet_down())])
 	print("RESULT dist=%.0f speed=%.0f min_h=%.0f max_ang=%.2f fell=%.1f rider_off=%s holds=%s k_ang=%.2f" % [h.x(), h.x() / T, min_h, max_ang, fell_at, h.rider_off, str(h.holds.map(func(x): return x.name)), h.knight.rotation if h.knight else 0.0])
 	quit(0)

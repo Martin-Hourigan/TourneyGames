@@ -59,7 +59,14 @@ func _roll() -> void:
 			"depth": rng.randf_range(10.0, 19.0), "neck": rng.randf_range(0.7, 1.4), "tone": rng.randf_range(0.45, 1.4)}
 		var g := {"catch": 10.0, "freq": rng.randf_range(1.6, 3.0)}
 		var kind := "TROT"
-		if rng.randf() < 0.15:
+		var roll := rng.randf()
+		if roll < 0.45:  # the pace: same-side legs together, long strides (the contests' gait)
+			kind = "PACE"
+			g.offsets = [0.0, PI, 0.0, PI]
+			g.duty = 0.45
+			g.level_feet = -1.0
+			g.stride = (sh.thigh + sh.shin) * 0.38
+		elif roll < 0.6:
 			kind = "BOUND"
 			g.offsets = [0.0, 0.0, PI, PI]
 			g.duty = 0.5
@@ -78,10 +85,12 @@ func _spawn(i: int) -> void:
 		horses[i].queue_free()
 	var h := Horse.new()
 	add_child(h)
-	h.build(Vector2(40, ground_y(i)), 1, 1 << i, 0, lanes[i].color, lanes[i].gait.duplicate(), lanes[i].shape)
+	h.build(Vector2(40, ground_y(i)), 1, 1 << i, 1 << (i + 8), lanes[i].color, lanes[i].gait.duplicate(), lanes[i].shape)
 	h.add_knight(Color.from_hsv(rng.randf(), 0.6, 0.7), lanes[i].knight)
 	for p in [h.knight, h.k_head, h.k_leg, h.k_arm, h.lance]:  # (on this lane's ground)
 		p.collision_mask = 1 << i
+	h.knight.collision_mask |= 1 << (i + 8)  # (solid against their own horse)
+	h.k_head.collision_mask |= 1 << (i + 8)
 	horses[i] = h
 	fallen_t[i] = 0.0
 	started[i] = Time.get_ticks_msec() / 1000.0

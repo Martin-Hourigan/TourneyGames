@@ -33,6 +33,10 @@ var gait := {
 	"knee_kp": 200000.0, "knee_kd": 4000.0,
 	"level_kp": 60000.0, "level_kd": 6000.0,  # keeping the body level (through the legs on the ground)
 	"catch": 0.0,  # tipping: the hooves coming forward land further out to catch it (px per radian)
+	"level_feet": 1.0,  # the hooves' paths kept level with the ground, not the body (1: fully) - a tipping body's legs push it back
+	"spread": 0.0,  # front hooves planted further forward, back ones further back (px)
+	"push": 0.0,  # extending the leg through the push (a bound into the air), px
+	"speed_k": 0.0,  # landing further forward the faster it's going (px per px/s over the aim)
 }
 var dir := 1
 var origin := Vector2.ZERO
@@ -203,6 +207,11 @@ func control(dt: float) -> void:
 		var foot := _foot(u)
 		if u / TAU >= gait.duty:  # swinging forward: reach out to catch a tip (front legs a nose-dive, back legs a rear-up)
 			foot.x -= gait.catch * (ang + body.angular_velocity * 0.15) * dir * (1.0 if i < 2 else -1.0)
+			foot.x -= gait.speed_k * (body.linear_velocity.x * dir - gait.stride * 2.0 * gait.freq / gait.duty)
+		elif gait.push > 0.0:  # through the push: the leg extends (a spring into the air)
+			foot.y += gait.push * sin(PI * (u / TAU) / gait.duty)
+		foot.x += gait.spread * (-1.0 if i < 2 else 1.0)  # (front hooves further forward, back ones further back: braced)
+		foot = foot.rotated(ang * dir * gait.level_feet)
 		var want := _reach(foot, int(gait.knees[i]))
 		_muscle(thighs[i], body, want.x * dir, gait.hip_kp, gait.hip_kd)
 		_muscle(shins[i], thighs[i], want.y * dir, gait.knee_kp, gait.knee_kd)
@@ -408,6 +417,11 @@ func set_layers(knight_bit: int, knight_mask: int, lance_bit: int, lance_mask: i
 		p.collision_layer = knight_bit
 		p.collision_mask = knight_mask
 		p.set_meta("rig", self)
+	# their body and helm are solid against their own horse (no slipping
+	# through it: off the back or the side); the dangling leg and arm aren't
+	var own := body.collision_layer
+	knight.collision_mask |= own
+	k_head.collision_mask |= own
 	knight.set_meta("role", "torso")
 	k_head.set_meta("role", "helm")
 	k_leg.set_meta("role", "leg")
@@ -426,6 +440,8 @@ func tip() -> Vector2:
 
 
 func unseat() -> void:
+	if not pins.is_empty() and knight != null:  # (thrown off backwards)
+		knight.apply_central_impulse(Vector2(-dir * 40.0, -30.0) * knight.mass)
 	for j in pins:
 		if is_instance_valid(j):
 			j.queue_free()
