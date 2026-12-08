@@ -51,7 +51,7 @@ func many(ev: String, n: int, riders: int) -> Dictionary:
 ## Watch a contest through (sped up): how long it took (game seconds).
 func watch_out(limit := 400.0) -> float:
 	Engine.time_scale = 10.0
-	Engine.physics_ticks_per_second = 1200
+	Engine.physics_ticks_per_second = 2400
 	Engine.max_physics_steps_per_frame = 200
 	var t := 0.0
 	while g.mode == "watch" and t < limit:
@@ -103,7 +103,7 @@ func _arena() -> void:
 	fresh()
 	var Arena = load("res://scripts/arena.gd")
 	Engine.time_scale = 10.0
-	Engine.physics_ticks_per_second = 1200
+	Engine.physics_ticks_per_second = 2400
 	Engine.max_physics_steps_per_frame = 200
 	var offs := 0
 	for ev in ["joust", "joust", "joust", "ring", "quintain"]:
@@ -116,7 +116,7 @@ func _arena() -> void:
 		var said := []
 		while not a.finished and t < 150.0:
 			await physics_frame
-			t += 1.0 / 120.0
+			t += 1.0 / 240.0
 			said.append_array(a.said)
 			a.said.clear()
 		check(a.finished and a.winner >= 0 and a.winner < n, "%s with the puppets: plays out to a winner (%.0f s)" % [ev.to_upper(), t], str(said.slice(maxi(0, said.size() - 3))))

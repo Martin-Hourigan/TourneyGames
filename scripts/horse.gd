@@ -184,8 +184,9 @@ func control(dt: float) -> void:
 	if body == null:
 		return
 	var ang := wrapf(body.rotation, -PI, PI)
-	if absf(ang) > 1.3:
+	if absf(ang) > 1.3 and not fallen:
 		fallen = true
+		news.append("fall")
 	_knight_control()
 	if not on:
 		return
@@ -255,7 +256,18 @@ var jolt := 0.0
 ## A knight sat on: seat on the saddle, foot in the stirrup, hand on the
 ## reins, thighs gripping - all springs, none glued: stretch one too far and
 ## it lets go; the last one gone, they're off.
-func add_knight(surcoat: Color, grip := 1.0) -> void:
+## Their build: size, weight, grip (the jolt it takes to unseat them),
+## core (how hard they hold themselves up), their lance's length and weight.
+var kn := {"size": 1.0, "weight": 1.0, "grip": 1.0, "core": 1.0, "lance": 75.0, "lance_w": 1.0}
+var lance: RigidBody2D
+
+
+func add_knight(surcoat: Color, build_k := {}) -> void:
+	for key in build_k:
+		kn[key] = build_k[key]
+	var grip: float = kn.grip
+	var ks: float = kn.size
+	var kw: float = kn.weight
 	var dp: float = shape.depth
 	var bl: float = shape.body
 	var saddle := Vector2(-2, -H - dp * 0.5)
@@ -270,14 +282,26 @@ func add_knight(surcoat: Color, grip := 1.0) -> void:
 		ci.draw_rect(Rect2(_v(Vector2(-1 if dir > 0 else 2, top + 3)), Vector2(3, dp - 3)), leather.darkened(0.25))
 		ci.draw_line(_v(Vector2(1, top + 3)), _v(Vector2(5, top + 13)), leather.darkened(0.4), 1.0)
 		ci.draw_rect(Rect2(_v(Vector2(3, top + 13)) - Vector2(2, 0), Vector2(4, 1.5)), steel)
-	knight = _part(Art.box_pts(10, 20), saddle + Vector2(0, -11), 1.8, 0, 1, surcoat)
-	k_head = _part(Art.box_pts(9, 10), saddle + Vector2(0, -26), 0.5, 0, 1, steel)
+	knight = _part(Art.box_pts(10 * ks, 20 * ks), saddle + Vector2(0, -11 * ks), 1.8 * kw * ks * ks, 0, 1, surcoat)
+	k_head = _part(Art.box_pts(9 * ks, 10 * ks), saddle + Vector2(0, -26 * ks), 0.5 * kw * ks * ks, 0, 1, steel)
 	k_head.paint = func(ci: CanvasItem): ci.draw_rect(Rect2(Vector2(0 if dir > 0 else -4, -2), Vector2(4, 1.2)), Color(0.1, 0.1, 0.12))
-	_pin(knight, k_head, saddle + Vector2(0, -21))
+	_pin(knight, k_head, saddle + Vector2(0, -21 * ks))
 	k_leg = _part(PackedVector2Array([Vector2(-2, 0), Vector2(2, 0), Vector2(9, 15), Vector2(5, 16)]), saddle + Vector2(0, -2), 0.8, 0, 1, steel.darkened(0.2))
 	_pin(knight, k_leg, saddle + Vector2(0, -2))
-	k_arm = _part(PackedVector2Array([Vector2(-1.5, 0), Vector2(1.5, 0), Vector2(11, 7), Vector2(9, 9)]), saddle + Vector2(1, -17), 0.4, 0, 1, surcoat.darkened(0.15))
-	_pin(knight, k_arm, saddle + Vector2(1, -17))
+	k_arm = _part(PackedVector2Array([Vector2(-1.5, 0), Vector2(1.5, 0), Vector2(11, 7), Vector2(9, 9)]), saddle + Vector2(1, -17 * ks), 0.4, 0, 1, surcoat.darkened(0.15))
+	_pin(knight, k_arm, saddle + Vector2(1, -17 * ks))
+	# the lance: held at the hand (it swings about there), couched
+	var hand := saddle + Vector2(1, -17 * ks) + Vector2(10, 8)
+	var ll: float = kn.lance
+	lance = _part(PackedVector2Array([Vector2(-14, -1.5), Vector2(ll - 14, -1.0), Vector2(ll - 14, 1.0), Vector2(-14, 1.5)]), hand, 0.8 * kn.lance_w, 0, 1, Color(0.85, 0.75, 0.55))
+	lance.center_of_mass_mode = RigidBody2D.CENTER_OF_MASS_MODE_CUSTOM
+	lance.center_of_mass = _v(Vector2(ll * 0.3, 0))  # (balanced a bit out from the hand: it pulls down)
+	lance.paint = func(ci: CanvasItem):
+		for n in int(ll / 8.0):
+			ci.draw_line(_v(Vector2(-14 + n * 8, 0)), _v(Vector2(-10 + n * 8, 0)), surcoat, 2.5)
+		ci.draw_circle(_v(Vector2(2, 0)), 3.0, steel)
+	_lance_pin = _pin(k_arm, lance, hand)
+	helm = k_head
 	var hip_rein := neck.to_local(origin + _v(Vector2(bl * 0.44, -H - dp * 0.3)) + _v(Vector2(4, -6) * shape.neck))
 	holds = [
 		{"name": "seat", "a": knight, "pa": _v(Vector2(0, 10)), "b": body, "pb": _v(Vector2(-2, -dp * 0.5)), "k": 2500.0 * grip, "snap": 7.0},
@@ -287,7 +311,23 @@ func add_knight(surcoat: Color, grip := 1.0) -> void:
 	]
 	# the seat, the stirrup and the thigh's grip: joints, that let go when the
 	# knight's jolted harder than they can hold (the reins: a rope, that snaps)
-	holds = holds.filter(func(h): return h.name == "reins")
+	# the reins: from the knight's other hand (in front of their body) to the
+	# horse's mouth - slack till they're pulled taut, and they snap if yanked
+	var rein_hand := _v(Vector2(6 * ks, -1 * ks))
+	var mouth := _v(Vector2(10, 1) * shape.neck)
+	var rein_len := knight.to_global(rein_hand).distance_to(head.to_global(mouth)) + 2.0
+	holds = [{"name": "reins", "a": knight, "pa": rein_hand, "b": head, "pb": mouth, "k": 300.0 * grip, "rope": rein_len, "snap": rein_len + 16.0}]
+	var straps: Node2D = load("res://scripts/painter.gd").new()
+	straps.paint = func(ci: CanvasItem):
+		for h in holds:
+			if h.name == "reins" and is_instance_valid(h.a) and is_instance_valid(h.b):
+				var from: Vector2 = h.a.to_global(h.pa)
+				var to: Vector2 = h.b.to_global(h.pb)
+				var sag := maxf(0.0, h.rope - from.distance_to(to)) * 0.6  # (slack: it droops)
+				var mid := (from + to) * 0.5 + Vector2(0, sag)
+				ci.draw_polyline(PackedVector2Array([from, mid, to]), Color(0.3, 0.17, 0.08), 1.2)
+				ci.draw_circle(from, 1.6, Color(0.55, 0.57, 0.6))  # (the gauntlet on them)
+	add_child(straps)
 	pins.clear()
 	for at in [Vector2(-2, -H - dp * 0.5 - 1), saddle + Vector2(7, 13.5)]:
 		pins.append(_pin(body, knight if pins.is_empty() else k_leg, at))
@@ -300,8 +340,15 @@ func _knight_control() -> void:
 	# their own muscles keep their shape (sitting up is up to the seat, the
 	# stirrup and the reins)
 	_muscle(k_head, knight, 0.0, 6000.0, 150.0)
-	_muscle(k_leg, knight, 0.0, 70000.0, 2500.0)  # (the leg's held by the stirrup and the grip: this holds them up)
-	_muscle(k_arm, knight, 0.0, 1500.0, 40.0)
+	_muscle(k_leg, knight, 0.0, 70000.0 * kn.core, 2500.0 * kn.core)  # (the leg's held by the stirrup: this holds them up)
+	_muscle(k_arm, knight, 0.0, 30000.0 * kn.core, 600.0)
+	if lance != null:  # couched: braced against the body, held level - or pointed (a little) at what they're aiming for
+		var want := 0.0
+		if aim_on and not pins.is_empty():
+			var to := aim - lance.global_position
+			var world := clampf(wrapf(to.angle() - (0.0 if dir > 0 else PI), -PI, PI), -0.35, 0.35)
+			want = wrapf(world - knight.rotation, -PI, PI)
+		_muscle(lance, knight, want, 90000.0 * kn.core, 2500.0)
 	for h in holds.duplicate():
 		var a: RigidBody2D = h.a
 		var b: RigidBody2D = h.b
@@ -327,10 +374,10 @@ func _knight_control() -> void:
 		var horse_v := body.linear_velocity + Vector2(-body.angular_velocity * at.y, body.angular_velocity * at.x)
 		jolt = (knight.linear_velocity - horse_v).length()
 		if jolt > hold_v or fallen:
-			for j in pins:
-				if is_instance_valid(j):
-					j.queue_free()
-			pins.clear()
+			unseat()
+	if seated and pins.is_empty():
+		seated = false
+		news.append("unhorsed")
 	if not rider_off and pins.is_empty() and _off_saddle():
 		rider_off = true
 
@@ -341,6 +388,82 @@ func _off_saddle() -> bool:
 
 func x() -> float:
 	return body.global_position.x
+
+
+# ── In a contest (what the arena asks of it) ────────────────────────────────
+
+var k: Dictionary = {}  # (the knight's record, from the roster)
+var news: Array = []  # ("fall", "unhorsed")
+var seated := true
+var knock := 0.0  # (unused here: a hit's shove does the jolting)
+var helm: RigidBody2D
+var aim := Vector2.ZERO
+var aim_on := false
+var _lance_pin: PinJoint2D
+
+
+## Their collision layers in the arena; the parts tagged for what hits them.
+func set_layers(knight_bit: int, knight_mask: int, lance_bit: int, lance_mask: int) -> void:
+	for p in [knight, k_head, k_leg, k_arm]:
+		p.collision_layer = knight_bit
+		p.collision_mask = knight_mask
+		p.set_meta("rig", self)
+	knight.set_meta("role", "torso")
+	k_head.set_meta("role", "helm")
+	k_leg.set_meta("role", "leg")
+	k_arm.set_meta("role", "leg")
+	lance.collision_layer = lance_bit
+	lance.collision_mask = lance_mask
+	lance.set_meta("role", "lance")
+	lance.set_meta("rig", self)
+	for p in [body, neck, head]:
+		p.set_meta("role", "horse")
+		p.set_meta("rig", self)
+
+
+func tip() -> Vector2:
+	return lance.to_global(_v(Vector2(kn.lance - 14.0, 0))) if lance != null else Vector2(INF, INF)
+
+
+func unseat() -> void:
+	for j in pins:
+		if is_instance_valid(j):
+			j.queue_free()
+	pins.clear()
+
+
+## The lance snaps: two bits go flying.
+func break_lance() -> Array:
+	if lance == null:
+		return []
+	var at := lance.global_position
+	var rot := lance.rotation
+	var v := lance.linear_velocity
+	var bits := []
+	for n in 2:
+		var b := Part.new()
+		b.pts = Art.box_pts(kn.lance * 0.35, 2.5)
+		b.fill = Color(0.85, 0.75, 0.55)
+		var cs := CollisionShape2D.new()
+		var shp := RectangleShape2D.new()
+		shp.size = Vector2(kn.lance * 0.35, 2.5)
+		cs.shape = shp
+		b.add_child(cs)
+		b.collision_layer = 0
+		b.collision_mask = 1
+		b.mass = 0.3
+		b.position = at + Vector2(cos(rot), sin(rot)) * dir * (10.0 + n * kn.lance * 0.4)
+		b.rotation = rot
+		add_child(b)
+		b.linear_velocity = v * 0.3 + Vector2(randf_range(-60, 60), randf_range(-160, -60))
+		b.angular_velocity = randf_range(-15, 15)
+		bits.append(b)
+	if is_instance_valid(_lance_pin):
+		_lance_pin.queue_free()
+	parts.erase(lance)
+	lance.queue_free()
+	lance = null
+	return bits
 
 
 func height() -> float:

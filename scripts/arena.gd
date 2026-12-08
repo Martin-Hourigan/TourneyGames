@@ -14,7 +14,7 @@ extends Node2D
 ## fast - a mighty blow, another) - and the sandbag comes round: still under
 ## it, it gets you (nothing for that run - and maybe off you come).
 
-const Rig = preload("res://scripts/rig.gd")
+const Horse = preload("res://scripts/horse.gd")
 const Part = preload("res://scripts/part.gd")
 const Painter = preload("res://scripts/painter.gd")
 const Art = preload("res://scripts/art.gd")
@@ -134,14 +134,29 @@ func _clear() -> void:
 	_once.clear()
 
 
+## A horse (the horse lab's: muscles, gravity) with the knight on it - its
+## build from the knight's record: their horse's speed and balance, their
+## strength and nerve (kept to builds that can mostly ride).
 func _new_rig(k: Dictionary, d: int, x: float, side: int) -> Node2D:
-	var r := Rig.new()
+	var r := Horse.new()
 	r.z_index = 1 if side == 0 else -1
 	add_child(r)
+	r.k = k
+	var h := hash(k.name)
+	var u := func(n: int) -> float: return float((h >> (n * 4)) & 15) / 15.0  # (the same build every time for this knight)
+	var shape := {"thigh": 15.0 + 3.0 * u.call(0), "shin": 16.0 + 4.0 * u.call(1), "body": 44.0 + 8.0 * u.call(2), "depth": 12.0 + 3.0 * u.call(3),
+		"neck": 0.9 + 0.3 * u.call(4), "tone": 1.05 + 0.4 * k.get("balance", 0.6)}
+	var gait := {"catch": 10.0, "freq": 1.8 + 1.0 * k.speed * (1.15 if k.temper == "reckless" else (0.88 if k.temper == "cautious" else 1.0))}
+	var build_k := {"size": 0.95 + 0.15 * u.call(5), "weight": 0.9 + 0.3 * u.call(6), "grip": 0.8 + 0.4 * k.nerve + 0.3 * k.strength,
+		"core": 0.8 + 0.5 * k.strength, "lance": 70.0 + 10.0 * u.call(7), "lance_w": 0.8}
+	r.build(Vector2(x, GROUND), d, G_BIT, HORSE_A if side == 0 else HORSE_B, Color(k.horse), gait, shape)
+	r.add_knight(Color(k.arms.field), build_k)
 	if side == 0:  # (lances hit the other knight and the props - not horses, not each other)
-		r.build(k, d, x, GROUND, HORSE_A, A_BIT, LANCE_A, LANCE_B | PROP, G_BIT | B_BIT | PROP, rng.randi())
+		r.set_layers(A_BIT, G_BIT | LANCE_B | PROP, LANCE_A, G_BIT | B_BIT | PROP)
 	else:
-		r.build(k, d, x, GROUND, HORSE_B, B_BIT, LANCE_B, LANCE_A | PROP, G_BIT | A_BIT | PROP, rng.randi())
+		r.set_layers(B_BIT, G_BIT | LANCE_A | PROP, LANCE_B, G_BIT | A_BIT | PROP)
+	r.lance.contact_monitor = true
+	r.lance.max_contacts_reported = 4
 	r.lance.body_entered.connect(_lance_hit.bind(side, r))
 	rigs.append(r)
 	return r
@@ -291,7 +306,7 @@ func _joust_step(dt: float) -> void:
 	if state == "go":
 		var off: bool = not a.seated or not b.seated
 		var passed: bool = a.x() - b.x() > 170.0
-		var stuck: bool = t > 11.0
+		var stuck: bool = t > 14.0
 		if off or passed or stuck:
 			state = "after"
 			after = 2.4 if off else 1.2

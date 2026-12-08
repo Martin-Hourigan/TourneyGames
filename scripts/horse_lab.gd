@@ -63,7 +63,9 @@ func _roll() -> void:
 			kind = "BOUND"
 			g.offsets = [0.0, 0.0, PI, PI]
 			g.duty = 0.5
-		lanes.append({"name": "%s  LEGS %d+%d  BODY %dx%d  NECK %.1f  TONE %.1f  %.1f HZ" % [kind, sh.thigh, sh.shin, sh.body, sh.depth, sh.neck, sh.tone, g.freq],
+		var kb := {"size": rng.randf_range(0.85, 1.2), "weight": rng.randf_range(0.7, 1.4), "grip": rng.randf_range(0.6, 1.5),
+			"core": rng.randf_range(0.6, 1.4), "lance": rng.randf_range(60.0, 90.0), "lance_w": rng.randf_range(0.6, 1.5)}
+		lanes.append({"knight": kb, "kname": "KNIGHT  SIZE %.1f  WEIGHT %.1f  GRIP %.1f  CORE %.1f  LANCE %d LONG, %.1f HEAVY" % [kb.size, kb.weight, kb.grip, kb.core, kb.lance, kb.lance_w], "name": "%s  LEGS %d+%d  BODY %dx%d  NECK %.1f  TONE %.1f  %.1f HZ" % [kind, sh.thigh, sh.shin, sh.body, sh.depth, sh.neck, sh.tone, g.freq],
 			"color": Color.from_hsv(rng.randf_range(0.04, 0.1), rng.randf_range(0.2, 0.7), rng.randf_range(0.25, 0.9)), "gait": g, "shape": sh})
 
 
@@ -77,8 +79,8 @@ func _spawn(i: int) -> void:
 	var h := Horse.new()
 	add_child(h)
 	h.build(Vector2(40, ground_y(i)), 1, 1 << i, 0, lanes[i].color, lanes[i].gait.duplicate(), lanes[i].shape)
-	h.add_knight(Color.from_hsv(rng.randf(), 0.6, 0.7))
-	for p in [h.knight, h.k_head, h.k_leg, h.k_arm]:  # (on this lane's ground)
+	h.add_knight(Color.from_hsv(rng.randf(), 0.6, 0.7), lanes[i].knight)
+	for p in [h.knight, h.k_head, h.k_leg, h.k_arm, h.lance]:  # (on this lane's ground)
 		p.collision_mask = 1 << i
 	horses[i] = h
 	fallen_t[i] = 0.0
@@ -144,6 +146,8 @@ func _draw() -> void:
 		var label := "%s   %d PX/S   FALLS %d" % [lanes[i].name, roundi(speed), falls[i]] + ("   RIDER OFF!" if h != null and h.rider_off else "")
 		draw_string_outline(font(), Vector2(8, gy - LANE_H + 26), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 3, Color(0, 0, 0, 0.6))
 		draw_string(font(), Vector2(8, gy - LANE_H + 26), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1))
+		draw_string_outline(font(), Vector2(8, gy - LANE_H + 36), lanes[i].kname, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, 3, Color(0, 0, 0, 0.6))
+		draw_string(font(), Vector2(8, gy - LANE_H + 36), lanes[i].kname, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(1.0, 0.9, 0.6))
 	draw_rect(Rect2(0, 0, 480, 14), Color(0.1, 0.07, 0.05, 0.92))
 	draw_string(font(), Vector2(6, 10), "< BACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.95, 0.9, 0.8))
 	draw_string(font(), Vector2(170, 10), "THE HORSE LAB  -  TAP FOR NEW RANDOM HORSES", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1.0, 0.88, 0.5))
