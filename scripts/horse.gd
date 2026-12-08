@@ -210,8 +210,8 @@ func control(dt: float) -> void:
 			thighs[i].apply_torque(-level / n_down)
 	# the head held up on its neck
 	var nk3: float = shape.neck * shape.neck * shape.neck
-	_muscle(neck, body, 0.0, 2500.0 * nk3, 80.0 * shape.neck * shape.neck)
-	_muscle(head, neck, 0.0, 600.0 * nk3, 20.0 * shape.neck * shape.neck)
+	_muscle(neck, body, 0.0, 60000.0 * nk3, 1500.0 * shape.neck * shape.neck)  # (strong enough to hold the head up; a little give so it bobs)
+	_muscle(head, neck, 0.0, 12000.0 * nk3, 300.0 * shape.neck * shape.neck)
 
 
 ## Where a hoof should be (from under its hip, facing right) at this point in
