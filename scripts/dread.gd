@@ -45,6 +45,8 @@ var sparks: Array = []  # [p, v, life, colour, size]
 var flashes: Array = []  # [p, life]
 var cam: Camera2D
 var hud: Node2D
+var crossed := false  # (this pass: they've met - the close-up shown)
+var inset_t := 0.0
 var _font: Font
 
 
@@ -176,6 +178,17 @@ func _start_pass() -> void:
 	t = 0.0
 	after = 0.0
 	mounts = [_mount(riders[bout[0]], 1, 60.0, 0), _mount(riders[bout[1]], -1, FIELD - 60.0, 1)]
+	var tilt := Painter.new()  # the tilt: an iron fence down the middle (the far rider behind it)
+	tilt.z_index = 0
+	tilt.paint = func(ci: CanvasItem):
+		for x in range(-200, int(FIELD) + 200, 22):
+			ci.draw_rect(Rect2(x, GROUND - 30, 3, 30), Color(0.14, 0.12, 0.16))
+			ci.draw_colored_polygon(PackedVector2Array([Vector2(x - 1, GROUND - 30), Vector2(x + 4, GROUND - 30), Vector2(x + 1.5, GROUND - 35)]), Color(0.14, 0.12, 0.16))
+		ci.draw_rect(Rect2(-200, GROUND - 27, FIELD + 400, 3), Color(0.2, 0.18, 0.22))
+		ci.draw_rect(Rect2(-200, GROUND - 14, FIELD + 400, 3), Color(0.2, 0.18, 0.22))
+	add_child(tilt)
+	bits.append(tilt)
+	crossed = false
 	say("PASS %d!" % pass_n if pass_n > 1 else "RIDE!")
 
 
@@ -296,6 +309,15 @@ func _mount(r: Dictionary, dir: int, x: float, side: int) -> Dictionary:
 		_pin(node, torso, arm, seat_at + Vector2(1 * dir, -15)), _pin(node, arm, lance, hand)]
 	m.seat = [_pin(node, chassis, torso, seat_at), _pin(node, chassis, leg, seat_at + Vector2(6 * dir, 12))]
 	m.err = rng.randfn(0.0, 3.0 + (1.0 - r.aim) * 12.0)
+	# the depth we can't see from the side: how far left or right the lance
+	# goes (its aim, the steed drifting); |1| is the edge of the rider. Wide:
+	# it can't touch them. Off-centre: a glance.
+	m.lat = rng.randfn(0.0, 0.6 + (1.0 - r.aim) * 0.9) + rng.randfn(0.0, 0.25)
+	if absf(m.lat) > 0.9:
+		lance.collision_mask = G_BIT
+	m.lower = 0.0
+	m.lower_at = rng.randf_range(520.0, 760.0)  # (when they bring the lance down)
+	m.glanced = false
 	return m
 
 
@@ -412,12 +434,22 @@ func _physics_process(dt: float) -> void:
 			var to: Vector2 = other.torso.global_position + Vector2(0, m.err) - m.lance.global_position
 			var ang: float = clampf(wrapf(to.angle() - (0.0 if m.dir > 0 else PI), -PI, PI), -0.3, 0.3)
 			want = wrapf(ang - m.torso.rotation, -PI, PI)
+		# held upright (it's heavy) until they close, then brought down level
+		if is_instance_valid(other.chassis) and absf(other.chassis.global_position.x - ch.global_position.x) < m.lower_at:
+			m.lower = minf(1.0, m.lower + dt / 0.45)
+		want = lerpf(-PI * 0.5 * m.dir, want, m.lower)
 		if is_instance_valid(m.lance):
 			_muscle(m.lance, m.torso, want, 30000.0, 900.0)
 	# the pass: they've gone by each other / someone's in bits / it's dragging on
 	if mode == "ride":
 		var a: Dictionary = mounts[0]
 		var b: Dictionary = mounts[1]
+		if not crossed and is_instance_valid(a.chassis) and is_instance_valid(b.chassis) and absf(a.chassis.global_position.x - b.chassis.global_position.x) < 60.0:
+			crossed = true
+			inset_t = 2.4
+			for mm in [a, b]:
+				if absf(mm.lat) > 0.9:
+					say("%s GOES WIDE TO THE %s!" % [mm.r.name, "LEFT" if mm.lat < 0.0 else "RIGHT"])
 		if after == 0.0 and (a.burst or b.burst or a.chassis.global_position.x - b.chassis.global_position.x > 400.0 or t > 12.0):
 			after = 0.001
 			if not a.burst and not b.burst:
@@ -473,6 +505,13 @@ func _lance_hit(hit: Node, m: Dictionary) -> void:
 	if rel < 60.0:
 		return
 	m.hit = true
+	if absf(m.lat) > 0.5:  # off-centre: a glance off the shoulder or the shield - sparks, a shove, nothing more
+		m.glanced = true
+		var gat: Vector2 = (hit as Node2D).global_position
+		_boom.call_deferred(gat, tip_col(m.r), 8)
+		(hit as RigidBody2D).apply_central_impulse(Vector2(m.dir * 90.0, -30.0))
+		say(["%s GLANCES OFF THE SHOULDER!", "%s SKIDS OFF THE SHIELD!", "A GLANCING BLOW FROM %s!"][rng.randi() % 3] % m.r.name)
+		return
 	var at: Vector2 = (hit as Node2D).global_position
 	_explode.call_deferred(at, victim, m)
 	m.boom = tip_col(m.r)
@@ -513,11 +552,79 @@ func _burst(m: Dictionary, at: Vector2) -> void:
 	for j in m.joints + m.seat:
 		if is_instance_valid(j):
 			j.queue_free()
-	for p in m.parts:
+	if is_instance_valid(m.lance):
+		m.lance.apply_central_impulse(Vector2(rng.randf_range(-60, 60), -120))
+	_pieces(m.r.body, m.torso, m.head, at, m.parts.slice(0, 4))
+
+
+## Bursting apart, properly: the body comes to pieces. A skeleton: skull,
+## spine, ribs, arm and leg bones, pelvis, feet. Armour: helm, chest plate,
+## fauld, pauldrons, knee guards, gauntlets, sabatons. A zombie: giblets.
+func _pieces(kind: String, torso: RigidBody2D, head: RigidBody2D, at: Vector2, old: Array) -> void:
+	if not is_instance_valid(torso):
+		return
+	var c: Vector2 = torso.global_position
+	var h: Vector2 = head.global_position if is_instance_valid(head) else c + Vector2(0, -14)
+	var list := []  # [shape points, where, colour]
+	match kind:
+		"SKELETON":
+			var bone := Color(0.9, 0.88, 0.8)
+			list.append([PackedVector2Array([Vector2(-4.5, -4), Vector2(4.5, -4), Vector2(4.5, 2), Vector2(2, 4), Vector2(-2, 4), Vector2(-4.5, 2)]), h, bone])  # the skull
+			for k in 2:
+				list.append([Art.box_pts(3, 7), c + Vector2(0, -6 + k * 7), bone])  # the spine
+			for k in 6:
+				list.append([PackedVector2Array([Vector2(-4, -1), Vector2(4, 0), Vector2(4, 1.5), Vector2(-4, 0.5)]), c + Vector2((k % 2) * 4 - 2, -6 + (k / 2) * 3), bone])  # ribs
+			for k in 2:
+				list.append([Art.box_pts(2.5, 10), c + Vector2(4, -4 + k * 6), bone])  # arm bones
+				list.append([Art.box_pts(3, 12), c + Vector2(-2 + k * 4, 12), bone])  # leg bones
+				list.append([Art.box_pts(6, 2.5), c + Vector2(-2 + k * 4, 19), bone])  # feet
+			list.append([PackedVector2Array([Vector2(-5, -2), Vector2(5, -2), Vector2(3, 3), Vector2(-3, 3)]), c + Vector2(0, 8), bone])  # the pelvis
+		"ARMOUR":
+			var steel := Color(0.6, 0.63, 0.7)
+			list.append([Art.box_pts(9, 10), h, steel.lightened(0.1)])  # helm
+			list.append([PackedVector2Array([Vector2(-5.5, -6), Vector2(5.5, -6), Vector2(4.5, 6), Vector2(-4.5, 6)]), c, steel])  # chest plate
+			list.append([Art.box_pts(10, 4), c + Vector2(0, 8), steel.darkened(0.1)])  # fauld
+			for k in 2:
+				list.append([PackedVector2Array([Vector2(-3.5, 1), Vector2(-2.5, -2), Vector2(0, -3), Vector2(2.5, -2), Vector2(3.5, 1)]), c + Vector2(-5 + k * 10, -8), steel])  # pauldrons
+				list.append([PackedVector2Array([Vector2(-2.5, -2), Vector2(2.5, -2), Vector2(2, 2), Vector2(-2, 2)]), c + Vector2(-2 + k * 4, 12), steel])  # knee guards
+				list.append([Art.box_pts(4, 3), c + Vector2(5, -2 + k * 3), steel.darkened(0.2)])  # gauntlets
+				list.append([Art.box_pts(7, 3), c + Vector2(-2 + k * 4, 19), steel.darkened(0.2)])  # sabatons
+		_:  # a zombie: giblets
+			list.append([Art.box_pts(8, 8), h, Color(0.5, 0.62, 0.42)])
+			for k in 18:
+				var r := rng.randf_range(1.5, 3.5)
+				var blob := PackedVector2Array()
+				for v in 5:
+					blob.append(Vector2(cos(TAU * v / 5.0), sin(TAU * v / 5.0)) * r * rng.randf_range(0.7, 1.2))
+				var gc: Color = [Color(0.45, 0.6, 0.35), Color(0.55, 0.15, 0.18), Color(0.8, 0.45, 0.5), Color(0.35, 0.45, 0.25)][k % 4]
+				list.append([blob, c + Vector2(rng.randf_range(-5, 5), rng.randf_range(-10, 10)), gc])
+			for k in 3:
+				list.append([Art.box_pts(2.5, 8), c + Vector2(rng.randf_range(-4, 4), rng.randf_range(-6, 6)), Color(0.88, 0.86, 0.78)])
+	var inherit: Vector2 = torso.linear_velocity * 0.5
+	for p in old:  # (the whole ones go; the pieces fly)
 		if is_instance_valid(p):
-			var d: Vector2 = (p as Node2D).global_position - at + Vector2(rng.randf_range(-3, 3), -6)
-			(p as RigidBody2D).apply_central_impulse(d.normalized() * rng.randf_range(160, 320) * (p as RigidBody2D).mass)
-			(p as RigidBody2D).angular_velocity = rng.randf_range(-25, 25)
+			p.queue_free()
+	for item in list:
+		var b := Part.new()
+		b.pts = item[0]
+		b.fill = item[2]
+		b.edge = Color(0.05, 0.03, 0.06, 0.9)
+		var cs := CollisionShape2D.new()
+		var shp := ConvexPolygonShape2D.new()
+		shp.set_point_cloud(item[0])
+		cs.shape = shp
+		b.add_child(cs)
+		b.position = item[1]
+		b.rotation = rng.randf() * TAU
+		b.mass = 0.15
+		b.collision_layer = 0
+		b.collision_mask = G_BIT
+		b.z_index = 2
+		add_child(b)
+		var away: Vector2 = (item[1] - at + Vector2(rng.randf_range(-4, 4), rng.randf_range(-8, 2))).normalized()
+		b.linear_velocity = inherit + away * rng.randf_range(120, 360) + Vector2(0, -80)
+		b.angular_velocity = rng.randf_range(-25, 25)
+		bits.append(b)
 
 
 ## The camera: on the middle of them, pulled back to keep both in, closing
@@ -554,6 +661,7 @@ func _process(dt: float) -> void:
 	for f in flashes:
 		f[1] += dt
 	flashes = flashes.filter(func(f): return f[1] < 0.5)
+	inset_t = maxf(0.0, inset_t - dt)
 
 
 # ── Taps ─────────────────────────────────────────────────────────────────────
@@ -703,6 +811,28 @@ func _draw_hud(ci: CanvasItem) -> void:
 			var sc: Array = arch.get("scores", [0, 0]) if event == "archery" else duel_touches
 			for k in 2:
 				txt(ci, Vector2(10, 20 + k * 12), "%s  %d" % [riders[bout[k]].name, sc[k]], tip_col(riders[bout[k]]))
+		if event == "joust" and inset_t > 0.0 and mounts.size() == 2:  # the close-up from the front: where each lance went
+			var box := Rect2(298, 18, 176, 74)
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(0.06, 0.04, 0.08, 0.9)
+			sb.border_color = Color(0.6, 0.55, 0.7)
+			sb.set_border_width_all(1)
+			sb.set_corner_radius_all(5)
+			ci.draw_style_box(sb, box)
+			for k in 2:
+				var mm: Dictionary = mounts[k]
+				var target: Dictionary = mounts[1 - k]
+				var cx := box.position.x + 44.0 + k * 88.0
+				var cy := box.position.y + 34.0
+				ci.draw_circle(Vector2(cx, cy - 16), 5, Color(0.7, 0.68, 0.72))  # the one they're aiming at, face on
+				ci.draw_rect(Rect2(cx - 8, cy - 10, 16, 20), Color(0.5, 0.48, 0.55))
+				ci.draw_rect(Rect2(cx - 14, cy - 10, 6, 6), Color(0.45, 0.43, 0.5))
+				ci.draw_rect(Rect2(cx + 8, cy - 10, 6, 6), Color(0.45, 0.43, 0.5))
+				var tip: Vector2 = Vector2(cx + clampf(mm.lat, -1.8, 1.8) * 12.0, cy + clampf(mm.err * 0.5, -18.0, 14.0))
+				ci.draw_circle(tip, 3.5, tip_col(mm.r))
+				ci.draw_arc(tip, 5.0, 0.0, TAU, 12, Color(1, 1, 1, 0.7), 1.0)
+				var word: String = "WIDE LEFT" if mm.lat < -0.9 else ("WIDE RIGHT" if mm.lat > 0.9 else ("GLANCE" if mm.glanced else ("HIT!" if mm.hit else "...")))
+				mid_txt(ci, cx, box.end.y - 13, word, tip_col(mm.r))
 		var y := 230.0
 		for i in lines.size():
 			txt(ci, Vector2(10, y + i * 12), lines[i], Color(1.0, 0.9, 0.6) if i == lines.size() - 1 else Color(0.75, 0.7, 0.8))
@@ -1024,8 +1154,6 @@ func _burst_fencer(f: Dictionary, at: Vector2) -> void:
 	for j in f.joints:
 		if is_instance_valid(j):
 			j.queue_free()
-	for p in f.parts:
-		if is_instance_valid(p):
-			var d: Vector2 = (p as Node2D).global_position - at + Vector2(0, -6)
-			(p as RigidBody2D).apply_central_impulse(d.normalized() * rng.randf_range(160, 300) * (p as RigidBody2D).mass)
-			(p as RigidBody2D).angular_velocity = rng.randf_range(-25, 25)
+	if is_instance_valid(f.blade):
+		f.blade.apply_central_impulse(Vector2(rng.randf_range(-60, 60), -100))
+	_pieces(f.r.body, f.torso, f.head, at, [f.torso, f.head, f.arm] + f.legs)

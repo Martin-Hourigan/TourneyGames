@@ -1,4 +1,10 @@
 ; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
 
 config_version=5
 
@@ -6,8 +12,9 @@ config_version=5
 
 config/name="Tourney Games"
 config/description="A betting game about a ridiculous medieval tournament."
-config/version="0.11"
+config/version="0.12"
 run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.5")
 config/icon="res://icon.png"
 
 [autoload]
@@ -24,17 +31,21 @@ window/stretch/mode="canvas_items"
 window/stretch/scale_mode="integer"
 window/handheld/orientation=4
 
+[dotnet]
+
+project/assembly_name="Tourney Games"
+
 [input_devices]
 
 pointing/emulate_touch_from_mouse=true
 pointing/emulate_mouse_from_touch=false
+
+[physics]
+
+common/physics_ticks_per_second=240
 
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
-
-[physics]
-
-common/physics_ticks_per_second=240

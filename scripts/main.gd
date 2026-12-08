@@ -181,8 +181,8 @@ func _folk(dt: float) -> void:
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch and not e.pressed:
+		get_viewport().set_input_as_handled()  # (first: a tap can change the scene, and then there's no viewport)
 		tap(e.position)
-		get_viewport().set_input_as_handled()
 
 
 func tap(p: Vector2) -> void:
